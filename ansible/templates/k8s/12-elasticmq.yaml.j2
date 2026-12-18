@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: elasticmq-config
+  namespace: "{{ k8s_namespace }}"
+data:
+  elasticmq.conf: |
+    include classpath("application.conf")
+    node-address {
+      protocol = http
+      host = "elasticmq"
+      port = 9324
+      context-path = ""
+    }
+    rest-sqs {
+      enabled = true
+      bind-port = 9324
+      bind-hostname = "0.0.0.0"
+      sqs-limits = strict
+    }
+    queues {
+      ta-admin-jobs-dlq {
+        defaultVisibilityTimeout = 60 seconds
+      }
+      ta-admin-jobs {
+        defaultVisibilityTimeout = 60 seconds
+        receiveMessageWait = 20 seconds
+        deadLettersQueue {
+          name = "ta-admin-jobs-dlq"
+          maxReceiveCount = 5
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticmq
+  namespace: "{{ k8s_namespace }}"
+spec:
+  selector:
+    app: elasticmq
+  ports:
+    - name: sqs
+      port: 9324
+      targetPort: 9324
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elasticmq
+  namespace: "{{ k8s_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: elasticmq
+  template:
+    metadata:
+      labels:
+        app: elasticmq
+    spec:
+      containers:
+        - name: elasticmq
+          image: softwaremill/elasticmq-native:latest
+          ports:
+            - containerPort: 9324
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: config
+              mountPath: /opt/elasticmq.conf
+              subPath: elasticmq.conf
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: elasticmq-config

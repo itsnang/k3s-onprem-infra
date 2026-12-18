@@ -1,0 +1,7 @@
+---
+# Master playbook: hardens Ubuntu, installs K3s (1 node or multi-node), deploys TA Admin,
+# and configures encrypted off-site backups + Prometheus/Grafana/Telegram alerting.
+- import_playbook: 01-base-harden.yml
+- import_playbook: 02-k3s-cluster.yml
+- import_playbook: 03-deploy-ta-admin.yml
+- import_playbook: 04-backups-and-monitoring.yml

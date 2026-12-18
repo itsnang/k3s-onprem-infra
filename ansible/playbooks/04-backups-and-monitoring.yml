@@ -1,0 +1,123 @@
+---
+- name: "04 | Nightly encrypted off-site backups (R2/S3) & Prometheus/Grafana/Telegram monitoring"
+  hosts: k3s_server
+  become: true
+  tasks:
+    # ── Part A: Nightly Encrypted Off-Site Backups ───────────────────────────
+    - name: Write root-only backup secret environment file
+      ansible.builtin.copy:
+        dest: /etc/ta-admin-backup.env
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          BACKUP_PASSPHRASE='{{ vault_backup_encryption_passphrase }}'
+          TELEGRAM_BOT_TOKEN='{{ vault_telegram_bot_token }}'
+          TELEGRAM_CHAT_ID='{{ vault_telegram_chat_id }}'
+      no_log: true
+      when: enable_offsite_backups | bool
+
+    - name: Ensure /root/.config/rclone directory exists
+      ansible.builtin.file:
+        path: /root/.config/rclone
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: enable_offsite_backups | bool
+
+    - name: Configure rclone remotes for local MinIO and off-site Cloudflare R2
+      ansible.builtin.copy:
+        dest: /root/.config/rclone/rclone.conf
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          [minio-local]
+          type = s3
+          provider = Minio
+          env_auth = false
+          access_key_id = {{ vault_minio_root_user }}
+          secret_access_key = {{ vault_minio_root_password }}
+          endpoint = http://127.0.0.1:9000
+
+          [r2]
+          type = s3
+          provider = Cloudflare
+          env_auth = false
+          access_key_id = {{ vault_r2_access_key_id }}
+          secret_access_key = {{ vault_r2_secret_access_key }}
+          endpoint = {{ r2_endpoint }}
+          acl = private
+      no_log: true
+      when: enable_offsite_backups | bool
+
+    - name: Install nightly encrypted backup script
+      ansible.builtin.template:
+        src: ../templates/backup-ta-admin.sh.j2
+        dest: /usr/local/bin/ta-admin-backup.sh
+        owner: root
+        group: root
+        mode: "0750"
+      when: enable_offsite_backups | bool
+
+    - name: Install systemd service and timer for nightly backups
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: ta-admin-backup.service
+          content: |
+            [Unit]
+            Description=TA Admin Nightly Encrypted K3s Backup (Postgres + MinIO -> R2)
+            After=k3s.service
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/bin/ta-admin-backup.sh
+        - name: ta-admin-backup.timer
+          content: |
+            [Unit]
+            Description=Run TA Admin Encrypted Backup Nightly
+
+            [Timer]
+            OnCalendar={{ backup_schedule }}
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+      when: enable_offsite_backups | bool
+
+    - name: Enable nightly backup timer
+      ansible.builtin.systemd:
+        name: ta-admin-backup.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+      when: enable_offsite_backups | bool
+
+    # ── Part B: Prometheus + Grafana + Alertmanager -> Telegram ──────────────
+    - name: Render kube-prometheus-stack Helm values
+      ansible.builtin.template:
+        src: ../templates/prometheus-values.yaml.j2
+        dest: /opt/ta-admin-k3s/prometheus-values.yaml
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      when: enable_monitoring | bool
+
+    - name: Install or upgrade kube-prometheus-stack via Helm
+      ansible.builtin.shell: |
+        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+        helm repo update
+        helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+          --namespace "{{ monitoring_namespace }}" \
+          --create-namespace \
+          --values /opt/ta-admin-k3s/prometheus-values.yaml \
+          --wait --timeout 10m
+      args:
+        executable: /bin/bash
+      when: enable_monitoring | bool

@@ -1,0 +1,68 @@
+---
+- name: "02a | Install K3s control-plane server (with built-in Traefik & Metrics Server)"
+  hosts: k3s_server
+  become: true
+  tasks:
+    - name: Check if K3s is already installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s
+      register: k3s_bin
+
+    - name: Install K3s server
+      ansible.builtin.shell: |
+        curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server \
+          --write-kubeconfig-mode 640 \
+          --tls-san "{{ ansible_host }}"
+      args:
+        executable: /bin/bash
+      when: not k3s_bin.stat.exists
+
+    - name: Wait for K3s API server to become ready
+      ansible.builtin.command: k3s kubectl get nodes
+      register: k3s_nodes
+      until: k3s_nodes.rc == 0 and ('Ready' in k3s_nodes.stdout)
+      retries: 20
+      delay: 5
+      changed_when: false
+
+    - name: Read K3s node join token for worker nodes
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_raw
+      no_log: true
+
+    - name: Expose K3s join token and server IP as host facts
+      ansible.builtin.set_fact:
+        k3s_join_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+        k3s_server_ip: "{{ ansible_host }}"
+      no_log: true
+
+    - name: Install Helm 3 CLI (for Prometheus/Grafana monitoring stack)
+      ansible.builtin.shell: |
+        if ! command -v helm >/dev/null 2>&1; then
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+        fi
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+- name: "02b | Join K3s worker nodes (runs automatically when [k3s_workers] has hosts)"
+  hosts: k3s_workers
+  become: true
+  tasks:
+    - name: Check if K3s agent is already installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s-agent-uninstall.sh
+      register: k3s_agent_bin
+
+    - name: Install K3s agent and join control plane
+      ansible.builtin.shell: |
+        curl -sfL https://get.k3s.io | \
+          INSTALL_K3S_VERSION="{{ k3s_version }}" \
+          K3S_URL="https://{{ hostvars[groups['k3s_server'][0]]['k3s_server_ip'] }}:6443" \
+          K3S_TOKEN="{{ hostvars[groups['k3s_server'][0]]['k3s_join_token'] }}" \
+          sh -s - agent
+      args:
+        executable: /bin/bash
+      no_log: true
+      when: not k3s_agent_bin.stat.exists

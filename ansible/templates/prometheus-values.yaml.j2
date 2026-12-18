@@ -1,0 +1,44 @@
+# kube-prometheus-stack values: Prometheus + Grafana + Alertmanager -> Telegram Ops Group
+grafana:
+  adminPassword: "{{ vault_grafana_admin_password }}"
+  persistence:
+    enabled: true
+    storageClassName: "{{ k8s_storage_class }}"
+    size: 5Gi
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: "{{ k8s_storage_class }}"
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 15Gi
+
+alertmanager:
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "telegram-ops"
+      group_by: ["alertname", "namespace"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+    receivers:
+      - name: "telegram-ops"
+        telegram_configs:
+          - bot_token: "{{ vault_telegram_bot_token }}"
+            chat_id: {{ vault_telegram_chat_id }}
+            parse_mode: "HTML"
+            send_resolved: true
+            message: |-
+              {{ '{{' }} if eq .Status "firing" {{ '}}' }}🚨{{ '{{' }} else {{ '}}' }}✅{{ '{{' }} end {{ '}}' }} <b>TA Admin K3s ({{ env | upper }}) — {{ '{{' }} .Status | toUpper {{ '}}' }}</b>
+              {{ '{{' }} range .Alerts {{ '}}' }}
+              <b>Alert:</b> <code>{{ '{{' }} .Labels.alertname {{ '}}' }}</code>
+              <b>Namespace:</b> <code>{{ '{{' }} .Labels.namespace {{ '}}' }}</code>
+              <b>Summary:</b> {{ '{{' }} .Annotations.summary {{ '}}' }}
+              {{ '{{' }} end {{ '}}' }}

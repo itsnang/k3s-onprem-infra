@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ta-admin-web
+  namespace: "{{ k8s_namespace }}"
+spec:
+  selector:
+    app: ta-admin-web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ta-admin-web
+  namespace: "{{ k8s_namespace }}"
+spec:
+  replicas: {{ web_replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: ta-admin-web
+  template:
+    metadata:
+      labels:
+        app: ta-admin-web
+    spec:
+{% if registry_pull_secret | default('') != '' %}
+      imagePullSecrets:
+        - name: "{{ registry_pull_secret }}"
+{% endif %}
+      containers:
+        - name: web
+          image: "{{ web_image_repo }}:{{ web_image_tag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: API_URL
+              value: "http://ta-admin-api:3000/api/v1"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "192Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /login
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /login
+              port: 3000
+            initialDelaySeconds: 25
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false

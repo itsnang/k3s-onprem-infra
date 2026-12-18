@@ -1,0 +1,19 @@
+# Copy to `terraform.tfvars` (git-ignored) and fill in your Cloudflare IDs.
+# Export $env:CLOUDFLARE_API_TOKEN = "..." before running `terraform plan` / `terraform apply`.
+
+cloudflare_account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+cloudflare_zone_id    = "YOUR_CLOUDFLARE_ZONE_ID"
+domain                = "yourcompany.com"
+env                   = "prod"
+
+admin_subdomain = "admin"
+api_subdomain   = "api"
+media_subdomain = "media"
+
+# Lock admin.yourcompany.com behind Cloudflare Zero Trust Access (@yourcompany.com emails only)
+enable_zero_trust_access = true
+allowed_email_domain     = "yourcompany.com"
+
+# Create Cloudflare R2 off-site backup bucket (free up to 10 GB/mo)
+enable_r2_backup_bucket = true
+r2_location             = "APAC"

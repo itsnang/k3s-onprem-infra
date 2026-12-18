@@ -1,0 +1,102 @@
+---
+- name: "01 | Base Ubuntu 24.04 OS hardening & K3s prerequisites"
+  hosts: k3s_cluster
+  become: true
+  tasks:
+    - name: Set server timezone
+      community.general.timezone:
+        name: "{{ timezone }}"
+
+    - name: Update apt cache and install baseline packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        name:
+          - curl
+          - ca-certificates
+          - gnupg
+          - jq
+          - openssl
+          - ufw
+          - fail2ban
+          - unattended-upgrades
+          - open-iscsi
+          - nfs-common
+          - rclone
+        state: present
+
+    - name: Enable unattended security upgrades
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+          APT::Periodic::AutocleanInterval "7";
+
+    - name: Disable swap immediately (Kubernetes requirement)
+      ansible.builtin.command: swapoff -a
+      changed_when: false
+
+    - name: Remove swap entries from /etc/fstab
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^([^#].*\s+swap\s+.*)$'
+        replace: '# \1'
+
+    - name: Configure kernel networking sysctls for K3s
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-k3s.conf
+        mode: "0644"
+        content: |
+          net.ipv4.ip_forward = 1
+          net.bridge.bridge-nf-call-iptables = 1
+          fs.inotify.max_user_watches = 524288
+          fs.inotify.max_user_instances = 512
+      notify: Reload sysctl
+
+    - name: Configure UFW default deny incoming
+      community.general.ufw:
+        direction: incoming
+        policy: deny
+
+    - name: Allow SSH strictly from internal LAN CIDR
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+        src: "{{ lan_cidr }}"
+
+    - name: Allow K3s API & Flannel VXLAN strictly from internal LAN CIDR (for future worker nodes)
+      community.general.ufw:
+        rule: allow
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+        src: "{{ lan_cidr }}"
+      loop:
+        - { port: "6443", proto: "tcp" }  # K3s API server
+        - { port: "10250", proto: "tcp" } # Kubelet metrics
+        - { port: "8472", proto: "udp" }  # Flannel VXLAN
+
+    - name: Allow K3s pod & service CIDRs inside cluster
+      community.general.ufw:
+        rule: allow
+        src: "{{ item }}"
+      loop:
+        - "10.42.0.0/16"
+        - "10.43.0.0/16"
+
+    - name: Enable UFW firewall (zero public HTTP/HTTPS ports open)
+      community.general.ufw:
+        state: enabled
+
+    - name: Enable fail2ban for SSH brute-force protection
+      ansible.builtin.systemd:
+        name: fail2ban
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Reload sysctl
+      ansible.builtin.command: sysctl --system
+      changed_when: false

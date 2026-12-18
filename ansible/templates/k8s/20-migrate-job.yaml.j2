@@ -1,0 +1,24 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "ta-admin-migrate-{{ api_image_tag | regex_replace('[^a-zA-Z0-9-]', '-') | lower }}"
+  namespace: "{{ k8s_namespace }}"
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+{% if registry_pull_secret | default('') != '' %}
+      imagePullSecrets:
+        - name: "{{ registry_pull_secret }}"
+{% endif %}
+      containers:
+        - name: migrate
+          image: "{{ api_image_repo }}:{{ api_image_tag }}"
+          command: ["npm", "run", "prod:migrate"]
+          envFrom:
+            - configMapRef:
+                name: ta-admin-config
+            - secretRef:
+                name: ta-admin-secrets

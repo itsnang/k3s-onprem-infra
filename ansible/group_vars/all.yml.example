@@ -1,0 +1,58 @@
+# Copy to `group_vars/all.yml` (git-ignored) and fill in your non-secret settings.
+# Put passwords & tokens inside an encrypted `group_vars/vault.yml` (`ansible-vault create group_vars/vault.yml`).
+
+# ── Environment & Domain ─────────────────────────────────────────────────────
+env: "prod"
+k8s_namespace: "ta-admin-{{ env }}"
+timezone: "Asia/Phnom_Penh"
+
+domain: "yourcompany.com"
+admin_subdomain: "admin"
+api_subdomain: "api"
+media_subdomain: "media"
+
+# Restrict LAN SSH & K3s node-to-node traffic in UFW firewall
+lan_cidr: "192.168.0.0/16"
+
+# ── K3s Cluster ──────────────────────────────────────────────────────────────
+k3s_version: "v1.31.6+k3s1"
+k8s_storage_class: "local-path"
+
+# ── Container Images (GHCR, Docker Hub, or Private Registry) ─────────────────
+api_image_repo: "ghcr.io/YOUR_ORG/ta-admin-api"
+api_image_tag: "sha-REPLACE_ME"
+web_image_repo: "ghcr.io/YOUR_ORG/ta-admin"
+web_image_tag: "sha-REPLACE_ME"
+
+# Optional: Kubernetes secret name for private container registry pulls (leave blank if public)
+registry_pull_secret: "ghcr-creds"
+registry_server: "ghcr.io"
+registry_username: "YOUR_GITHUB_USERNAME"
+
+# ── Replicas & Autoscaling (HPA) ─────────────────────────────────────────────
+api_replicas: 2
+api_max_replicas: 6
+web_replicas: 2
+web_max_replicas: 6
+
+# ── Database & Storage Sizing ────────────────────────────────────────────────
+postgres_user: "ta_admin"
+postgres_db: "ta_admin"
+postgres_storage_size: "20Gi"
+minio_storage_size: "50Gi"
+
+# ── Email (Microsoft 365 Graph API — $0 with company license) ────────────────
+mail_from: "noreply@yourcompany.com"
+mail_from_name: "T.A Coin Admin"
+mail_ms_tenant_id: "" # From Microsoft Entra ID App Overview
+mail_ms_client_id: "" # From Microsoft Entra ID App Overview
+
+# ── Off-Site Encrypted Backups (Cloudflare R2 or S3) ─────────────────────────
+enable_offsite_backups: true
+backup_schedule: "*-*-* 02:00:00" # Daily at 02:00 AM Cambodia time
+r2_endpoint: "https://YOUR_CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
+r2_bucket: "ta-admin-prod-backups"
+
+# ── Monitoring (Prometheus + Grafana + Alertmanager -> Telegram) ─────────────
+enable_monitoring: true
+monitoring_namespace: "monitoring"
