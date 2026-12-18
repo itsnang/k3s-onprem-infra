@@ -1,12 +1,11 @@
 ---
-- name: "04 | Nightly encrypted off-site backups (R2/S3) & Prometheus/Grafana/Telegram monitoring"
+- name: Configure encrypted R2 backups and Prometheus monitoring
   hosts: k3s_server
   become: true
   tasks:
-    # ── Part A: Nightly Encrypted Off-Site Backups ───────────────────────────
-    - name: Write root-only backup secret environment file
+    - name: Write backup environment file
       ansible.builtin.copy:
-        dest: /etc/ta-admin-backup.env
+        dest: "/etc/{{ app_name }}-backup.env"
         owner: root
         group: root
         mode: "0600"
@@ -17,7 +16,7 @@
       no_log: true
       when: enable_offsite_backups | bool
 
-    - name: Ensure /root/.config/rclone directory exists
+    - name: Create rclone config directory
       ansible.builtin.file:
         path: /root/.config/rclone
         state: directory
@@ -26,7 +25,7 @@
         mode: "0700"
       when: enable_offsite_backups | bool
 
-    - name: Configure rclone remotes for local MinIO and off-site Cloudflare R2
+    - name: Configure rclone remotes
       ansible.builtin.copy:
         dest: /root/.config/rclone/rclone.conf
         owner: root
@@ -52,34 +51,34 @@
       no_log: true
       when: enable_offsite_backups | bool
 
-    - name: Install nightly encrypted backup script
+    - name: Install backup script
       ansible.builtin.template:
         src: ../templates/backup-app.sh.j2
-        dest: /usr/local/bin/ta-admin-backup.sh
+        dest: "/usr/local/bin/{{ app_name }}-backup.sh"
         owner: root
         group: root
         mode: "0750"
       when: enable_offsite_backups | bool
 
-    - name: Install systemd service and timer for nightly backups
+    - name: Install backup systemd unit and timer
       ansible.builtin.copy:
         dest: "/etc/systemd/system/{{ item.name }}"
         mode: "0644"
         content: "{{ item.content }}"
       loop:
-        - name: ta-admin-backup.service
+        - name: "{{ app_name }}-backup.service"
           content: |
             [Unit]
-            Description=TA Admin Nightly Encrypted K3s Backup (Postgres + MinIO -> R2)
+            Description={{ app_name }} nightly encrypted K3s backup
             After=k3s.service
 
             [Service]
             Type=oneshot
-            ExecStart=/usr/local/bin/ta-admin-backup.sh
-        - name: ta-admin-backup.timer
+            ExecStart=/usr/local/bin/{{ app_name }}-backup.sh
+        - name: "{{ app_name }}-backup.timer"
           content: |
             [Unit]
-            Description=Run TA Admin Encrypted Backup Nightly
+            Description=Run {{ app_name }} encrypted backup nightly
 
             [Timer]
             OnCalendar={{ backup_schedule }}
@@ -89,36 +88,35 @@
             WantedBy=timers.target
       when: enable_offsite_backups | bool
 
-    - name: Enable nightly backup timer
+    - name: Enable backup timer
       ansible.builtin.systemd:
-        name: ta-admin-backup.timer
+        name: "{{ app_name }}-backup.timer"
         daemon_reload: true
         enabled: true
         state: started
       when: enable_offsite_backups | bool
 
-    # ── Part B: Prometheus + Grafana + Alertmanager -> Telegram ──────────────
-    - name: Install or upgrade kube-prometheus-stack via Helm (transient secret values file)
+    - name: Install or upgrade kube-prometheus-stack
       when: enable_monitoring | bool
       block:
-        - name: Ensure root-only staging directory exists (supports standalone playbook execution)
+        - name: Ensure staging directory exists
           ansible.builtin.file:
-            path: /opt/ta-admin-k3s
+            path: /opt/k3s-deploy
             state: directory
             owner: root
             group: root
             mode: "0700"
 
-        - name: Render kube-prometheus-stack Helm values
+        - name: Render Helm values
           ansible.builtin.template:
             src: ../templates/prometheus-values.yaml.j2
-            dest: /opt/ta-admin-k3s/prometheus-values.yaml
+            dest: /opt/k3s-deploy/prometheus-values.yaml
             owner: root
             group: root
             mode: "0600"
           no_log: true
 
-        - name: Install or upgrade pinned kube-prometheus-stack via Helm
+        - name: Upgrade kube-prometheus-stack release
           ansible.builtin.shell: |
             set -euo pipefail
             export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -128,12 +126,12 @@
               --version "{{ prometheus_chart_version }}" \
               --namespace "{{ monitoring_namespace }}" \
               --create-namespace \
-              --values /opt/ta-admin-k3s/prometheus-values.yaml \
+              --values /opt/k3s-deploy/prometheus-values.yaml \
               --wait --timeout 10m
           args:
             executable: /bin/bash
       always:
-        - name: Remove plaintext Helm values file containing Grafana & Telegram secrets
+        - name: Delete transient Helm values file
           ansible.builtin.file:
-            path: /opt/ta-admin-k3s/prometheus-values.yaml
+            path: /opt/k3s-deploy/prometheus-values.yaml
             state: absent

@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: ta-admin-api
+  name: api
   namespace: "{{ k8s_namespace }}"
 spec:
   selector:
-    app: ta-admin-api
+    app: api
   ports:
     - name: http
       port: 3000
@@ -14,10 +14,9 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: ta-admin-api
+  name: api
   namespace: "{{ k8s_namespace }}"
 spec:
-  # Replicas are intentionally managed by 40-hpa.yaml (minReplicas = api_replicas)
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate
@@ -26,11 +25,11 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      app: ta-admin-api
+      app: api
   template:
     metadata:
       labels:
-        app: ta-admin-api
+        app: api
       annotations:
         checksum/config-secrets: "{{ config_secrets_sha256 }}"
     spec:
@@ -46,9 +45,9 @@ spec:
             - containerPort: 3000
           envFrom:
             - configMapRef:
-                name: ta-admin-config
+                name: app-config
             - secretRef:
-                name: ta-admin-secrets
+                name: app-secrets
           resources:
             requests:
               cpu: "150m"

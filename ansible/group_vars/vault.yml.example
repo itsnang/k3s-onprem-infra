@@ -1,36 +1,26 @@
-# Copy to `group_vars/vault.yml`, fill in real secrets, then encrypt it:
-#   ansible-vault encrypt group_vars/vault.yml
-# NEVER commit unencrypted secrets to Git!
+# Copy to group_vars/vault.yml and encrypt with `ansible-vault encrypt group_vars/vault.yml`.
 
-# Database & App Secrets (generate with: openssl rand -hex 24)
-vault_postgres_password: "CHANGE_ME_32_CHARS"
-vault_api_key: "CHANGE_ME_48_CHARS"
-vault_jwt_access_secret: "CHANGE_ME_48_CHARS"
-vault_jwt_refresh_secret: "CHANGE_ME_48_CHARS"
+vault_postgres_password: "CHANGE_ME"
+vault_api_key: "CHANGE_ME"
+vault_jwt_access_secret: "CHANGE_ME"
+vault_jwt_refresh_secret: "CHANGE_ME"
 
-# MinIO Object Storage Root Credentials
-vault_minio_root_user: "ta_admin_minio"
-vault_minio_root_password: "CHANGE_ME_STRONG_MINIO_PASS"
+vault_minio_root_user: "minio_admin"
+vault_minio_root_password: "CHANGE_ME"
 
-# Cloudflare Named Tunnel Token (from `terraform -chdir=../terraform output -raw tunnel_token`)
-vault_cloudflare_tunnel_token: "eyJ_PASTE_TUNNEL_TOKEN_HERE"
+vault_cloudflare_tunnel_token: "CHANGE_ME"
 
-# Private Container Registry Token (e.g. GitHub PAT with read:packages for GHCR)
-vault_registry_password: "ghp_PASTE_READ_PACKAGES_TOKEN"
+vault_registry_password: "CHANGE_ME"
 
-# Email Provider Credentials (use Resend API key OR AWS SESv2 IAM keys if mail_ses_region is set)
 vault_mail_resend_api_key: ""
 vault_aws_ses_access_key_id: ""
 vault_aws_ses_secret_access_key: ""
 
-# Off-Site Backup Encryption Passphrase & Cloudflare R2 API Keys
-vault_backup_encryption_passphrase: "CHANGE_ME_BACKUP_PASSPHRASE"
+vault_backup_encryption_passphrase: "CHANGE_ME"
 vault_r2_access_key_id: ""
 vault_r2_secret_access_key: ""
 
-# Telegram Ops Group Alerts (Prometheus Alertmanager + Backup Failure Watchdog)
-vault_telegram_bot_token: "123456789:YOUR_BOT_TOKEN"
-vault_telegram_chat_id: "-100YOUR_GROUP_CHAT_ID"
+vault_telegram_bot_token: ""
+vault_telegram_chat_id: ""
 
-# Grafana Admin Password
-vault_grafana_admin_password: "CHANGE_ME_GRAFANA_PASS"
+vault_grafana_admin_password: "CHANGE_ME"

@@ -41,12 +41,12 @@ spec:
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
-                  name: ta-admin-secrets
+                  name: app-secrets
                   key: STORAGE_ACCESS_KEY_ID
             - name: MINIO_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: ta-admin-secrets
+                  name: app-secrets
                   key: STORAGE_SECRET_ACCESS_KEY
           resources:
             requests:
@@ -91,21 +91,20 @@ spec:
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
-                  name: ta-admin-secrets
+                  name: app-secrets
                   key: STORAGE_ACCESS_KEY_ID
             - name: MINIO_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: ta-admin-secrets
+                  name: app-secrets
                   key: STORAGE_SECRET_ACCESS_KEY
           command:
             - /bin/sh
             - -ceu
             - |
               until mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do sleep 2; done
-              mc mb --ignore-existing local/ta-admin-public
-              mc mb --ignore-existing local/ta-admin-private
-              # Grant anonymous GetObject ONLY on ta-admin-public (explicitly blocks ListBucket XML enumeration)
+              mc mb --ignore-existing "local/{{ app_name }}-public"
+              mc mb --ignore-existing "local/{{ app_name }}-private"
               cat <<'EOF' > /tmp/public-readonly.json
               {
                 "Version": "2012-10-17",
@@ -114,11 +113,11 @@ spec:
                     "Effect": "Allow",
                     "Principal": {"AWS": ["*"]},
                     "Action": ["s3:GetObject"],
-                    "Resource": ["arn:aws:s3:::ta-admin-public/*"]
+                    "Resource": ["arn:aws:s3:::{{ app_name }}-public/*"]
                   }
                 ]
               }
               EOF
-              mc anonymous set-json /tmp/public-readonly.json local/ta-admin-public
-              mc anonymous set none local/ta-admin-private
-              mc version enable local/ta-admin-private || true
+              mc anonymous set-json /tmp/public-readonly.json "local/{{ app_name }}-public"
+              mc anonymous set none "local/{{ app_name }}-private"
+              mc version enable "local/{{ app_name }}-private" || true

@@ -3,5 +3,5 @@ kind: Namespace
 metadata:
   name: "{{ k8s_namespace }}"
   labels:
-    app.kubernetes.io/part-of: ta-admin
+    app.kubernetes.io/part-of: "{{ app_name }}"
     environment: "{{ env }}"

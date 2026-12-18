@@ -1,14 +1,14 @@
 ---
-- name: "02a | Install K3s control-plane server (with built-in Traefik & Metrics Server)"
+- name: Install K3s control plane
   hosts: k3s_server
   become: true
   tasks:
-    - name: Check if K3s is already installed
+    - name: Check for existing K3s binary
       ansible.builtin.stat:
         path: /usr/local/bin/k3s
       register: k3s_bin
 
-    - name: Ensure K3s auto-deploy manifests directory exists
+    - name: Ensure K3s server manifests directory exists
       ansible.builtin.file:
         path: /var/lib/rancher/k3s/server/manifests
         state: directory
@@ -16,7 +16,7 @@
         group: root
         mode: "0755"
 
-    - name: Configure built-in Traefik to trust forwarded headers from K3s pod CIDR (cloudflared)
+    - name: Configure Traefik trusted forwarded-header CIDRs
       ansible.builtin.copy:
         dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
         owner: root
@@ -36,7 +36,7 @@
                     trustedIPs:
                       - "10.42.0.0/16"
 
-    - name: Install K3s server (encrypted WireGuard pod network)
+    - name: Install K3s server
       ansible.builtin.shell: |
         curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server \
           --flannel-backend=wireguard-native \
@@ -46,7 +46,7 @@
         executable: /bin/bash
       when: not k3s_bin.stat.exists
 
-    - name: Wait for K3s API server to become ready
+    - name: Wait for node to report Ready
       ansible.builtin.command: k3s kubectl get nodes
       register: k3s_nodes
       until: k3s_nodes.rc == 0 and ('Ready' in k3s_nodes.stdout)
@@ -54,19 +54,19 @@
       delay: 5
       changed_when: false
 
-    - name: Read K3s node join token for worker nodes
+    - name: Read cluster join token
       ansible.builtin.slurp:
         src: /var/lib/rancher/k3s/server/node-token
       register: k3s_token_raw
       no_log: true
 
-    - name: Expose K3s join token and server IP as host facts
+    - name: Set control-plane join facts
       ansible.builtin.set_fact:
         k3s_join_token: "{{ k3s_token_raw.content | b64decode | trim }}"
         k3s_server_ip: "{{ ansible_host }}"
       no_log: true
 
-    - name: Install pinned Helm 3 CLI (for Prometheus/Grafana monitoring stack)
+    - name: Install Helm 3
       ansible.builtin.shell: |
         if ! command -v helm >/dev/null 2>&1; then
           curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION="v3.17.2" bash
@@ -75,16 +75,16 @@
         executable: /bin/bash
       changed_when: false
 
-- name: "02b | Join K3s worker nodes (runs automatically when [k3s_workers] has hosts)"
+- name: Join K3s worker nodes
   hosts: k3s_workers
   become: true
   tasks:
-    - name: Check if K3s agent is already installed
+    - name: Check for existing K3s agent
       ansible.builtin.stat:
         path: /usr/local/bin/k3s-agent-uninstall.sh
       register: k3s_agent_bin
 
-    - name: Install K3s agent and join control plane
+    - name: Install K3s agent
       ansible.builtin.shell: |
         curl -sfL https://get.k3s.io | \
           INSTALL_K3S_VERSION="{{ k3s_version }}" \

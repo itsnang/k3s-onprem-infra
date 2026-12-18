@@ -1,59 +1,46 @@
-# Copy to `group_vars/all.yml` (git-ignored) and fill in your non-secret settings.
-# Put passwords & tokens inside an encrypted `group_vars/vault.yml` (`ansible-vault create group_vars/vault.yml`).
-
-# ── Environment & Domain ─────────────────────────────────────────────────────
+app_name: "app"
 env: "prod"
-k8s_namespace: "ta-admin-{{ env }}"
+k8s_namespace: "{{ app_name }}-{{ env }}"
 timezone: "Asia/Phnom_Penh"
 
-domain: "yourcompany.com"
+domain: "example.com"
 admin_subdomain: "admin"
 api_subdomain: "api"
 media_subdomain: "media"
 
-# Restrict LAN SSH & K3s node-to-node traffic in UFW firewall
 lan_cidr: "192.168.0.0/16"
 
-# ── K3s Cluster ──────────────────────────────────────────────────────────────
 k3s_version: "v1.31.6+k3s1"
 k8s_storage_class: "local-path"
 
-# ── Container Images (GHCR, Docker Hub, or Private Registry) ─────────────────
-api_image_repo: "ghcr.io/YOUR_ORG/ta-admin-api"
-api_image_tag: "sha-REPLACE_ME"
-web_image_repo: "ghcr.io/YOUR_ORG/ta-admin"
-web_image_tag: "sha-REPLACE_ME"
+api_image_repo: "ghcr.io/org/api"
+api_image_tag: "sha-CHANGE_ME"
+web_image_repo: "ghcr.io/org/web"
+web_image_tag: "sha-CHANGE_ME"
 
-# Optional: Kubernetes secret name for private container registry pulls (leave blank if public)
 registry_pull_secret: "ghcr-creds"
 registry_server: "ghcr.io"
-registry_username: "YOUR_GITHUB_USERNAME"
+registry_username: "CHANGE_ME"
 
-# ── Replicas & Autoscaling (HPA) ─────────────────────────────────────────────
 api_replicas: 2
 api_max_replicas: 6
 web_replicas: 2
 web_max_replicas: 6
 
-# ── Database & Storage Sizing ────────────────────────────────────────────────
-postgres_user: "ta_admin"
-postgres_db: "ta_admin"
+postgres_user: "app"
+postgres_db: "app"
 postgres_storage_size: "20Gi"
 minio_storage_size: "50Gi"
 
-# ── Email (Resend or AWS SESv2 — matches current ta-admin-api EmailService) ─
-mail_from: "noreply@yourcompany.com"
-mail_from_name: "T.A Coin Admin"
-# Optional: set AWS region (e.g. "ap-southeast-1") if sending via AWS SESv2 instead of Resend
+mail_from: "noreply@example.com"
+mail_from_name: "Admin"
 mail_ses_region: ""
 
-# ── Off-Site Encrypted Backups (Cloudflare R2 or S3) ─────────────────────────
 enable_offsite_backups: true
-backup_schedule: "*-*-* 02:00:00" # Daily at 02:00 AM Cambodia time
-r2_endpoint: "https://YOUR_CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
-r2_bucket: "ta-admin-prod-backups"
+backup_schedule: "*-*-* 02:00:00"
+r2_endpoint: "https://ACCOUNT_ID.r2.cloudflarestorage.com"
+r2_bucket: "{{ app_name }}-{{ env }}-backups"
 
-# ── Monitoring (Prometheus + Grafana + Alertmanager -> Telegram) ─────────────
 enable_monitoring: true
 monitoring_namespace: "monitoring"
 prometheus_chart_version: "70.4.2"

@@ -2,19 +2,18 @@
 set -euo pipefail
 umask 077
 
-# Nightly encrypted PostgreSQL + MinIO backup to Cloudflare R2 / S3 with Telegram failure alert.
+APP_NAME="{{ app_name }}"
 NAMESPACE="{{ k8s_namespace }}"
 ENV_NAME="{{ env }}"
-BACKUP_DIR="/var/backups/ta-admin"
+BACKUP_DIR="/var/backups/${APP_NAME}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-ARCHIVE="${BACKUP_DIR}/ta-admin-${ENV_NAME}-${STAMP}.tar.gz.enc"
+ARCHIVE="${BACKUP_DIR}/${APP_NAME}-${ENV_NAME}-${STAMP}.tar.gz.enc"
 R2_BUCKET="{{ r2_bucket }}"
 WORK=""
 
 notify_telegram() {
   local msg="$1"
   if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-    # Pass Telegram bot URL via curl stdin config (-K -) so the token never appears in `ps` argv
     printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "${TELEGRAM_BOT_TOKEN}" \
       | curl -fsS -K - -X POST \
           -d "chat_id=${TELEGRAM_CHAT_ID}" \
@@ -30,34 +29,29 @@ cleanup() {
 
 on_error() {
   rm -f "${ARCHIVE}"
-  notify_telegram "🚨 TA Admin (${ENV_NAME}) nightly K3s backup FAILED on $(hostname) at ${STAMP}"
+  notify_telegram "[ALERT] ${APP_NAME} (${ENV_NAME}) nightly K3s backup failed on $(hostname) at ${STAMP}"
 }
 
 trap cleanup EXIT
 trap on_error ERR
 
-# Export all variables from the secret env file so openssl `-pass env:BACKUP_PASSPHRASE` can read it
 set -a
-source /etc/ta-admin-backup.env
+source "/etc/${APP_NAME}-backup.env"
 set +a
 
 mkdir -p "${BACKUP_DIR}"
 WORK="$(mktemp -d "${BACKUP_DIR}/work.XXXXXX")"
 
-# 1. Logical PostgreSQL dump from Postgres StatefulSet pod
 k3s kubectl -n "${NAMESPACE}" exec statefulset/postgres -- \
   pg_dump -U "{{ postgres_user }}" -d "{{ postgres_db }}" -Fc > "${WORK}/postgres.dump"
 
-# 2. Mirror MinIO buckets (ta-admin-public + ta-admin-private) via K3s ClusterIP
 MINIO_IP="$(k3s kubectl -n "${NAMESPACE}" get svc minio -o jsonpath='{.spec.clusterIP}')"
-rclone sync minio-local:ta-admin-public  "${WORK}/minio-public"  --s3-endpoint "http://${MINIO_IP}:9000" --quiet
-rclone sync minio-local:ta-admin-private "${WORK}/minio-private" --s3-endpoint "http://${MINIO_IP}:9000" --quiet
+rclone sync "minio-local:${APP_NAME}-public"  "${WORK}/minio-public"  --s3-endpoint "http://${MINIO_IP}:9000" --quiet
+rclone sync "minio-local:${APP_NAME}-private" "${WORK}/minio-private" --s3-endpoint "http://${MINIO_IP}:9000" --quiet
 
-# 3. Compress & AES-256-CBC encrypt before leaving the office server
 tar -C "${WORK}" -czf - . \
   | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "${ARCHIVE}"
 
-# 4. Upload encrypted archive to off-site Cloudflare R2 / S3 and prune backups > 30 days
 rclone copyto "${ARCHIVE}" "r2:${R2_BUCKET}/${ENV_NAME}/$(basename "${ARCHIVE}")" --quiet
 rclone delete "r2:${R2_BUCKET}/${ENV_NAME}" --min-age 30d --quiet
 find "${BACKUP_DIR}" -name "*.tar.gz.enc" -mtime +7 -delete

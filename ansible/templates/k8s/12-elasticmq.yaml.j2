@@ -19,14 +19,14 @@ data:
       sqs-limits = strict
     }
     queues {
-      ta-admin-jobs-dlq {
+      {{ app_name }}-jobs-dlq {
         defaultVisibilityTimeout = 30 seconds
       }
-      ta-admin-jobs {
+      {{ app_name }}-jobs {
         defaultVisibilityTimeout = 30 seconds
         receiveMessageWait = 20 seconds
         deadLettersQueue {
-          name = "ta-admin-jobs-dlq"
+          name = "{{ app_name }}-jobs-dlq"
           maxReceiveCount = 3
         }
       }

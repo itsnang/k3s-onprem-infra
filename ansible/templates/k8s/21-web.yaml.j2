@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: ta-admin-web
+  name: web
   namespace: "{{ k8s_namespace }}"
 spec:
   selector:
-    app: ta-admin-web
+    app: web
   ports:
     - name: http
       port: 3000
@@ -14,10 +14,9 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: ta-admin-web
+  name: web
   namespace: "{{ k8s_namespace }}"
 spec:
-  # Replicas are intentionally managed by 40-hpa.yaml (minReplicas = web_replicas)
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate
@@ -26,11 +25,11 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      app: ta-admin-web
+      app: web
   template:
     metadata:
       labels:
-        app: ta-admin-web
+        app: web
     spec:
 {% if registry_pull_secret | default('') != '' %}
       imagePullSecrets:
@@ -46,7 +45,7 @@ spec:
             - name: NODE_ENV
               value: "production"
             - name: API_URL
-              value: "http://ta-admin-api:3000/api/v1"
+              value: "http://api:3000/api/v1"
           resources:
             requests:
               cpu: "100m"

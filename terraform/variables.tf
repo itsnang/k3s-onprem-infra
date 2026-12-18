@@ -1,68 +1,74 @@
-variable "cloudflare_account_id" {
-  description = "Cloudflare Account ID (from Cloudflare Dashboard URL or Workers & Pages sidebar)"
+variable "project" {
+  description = "Short slug used for resource naming and storage bucket prefixes"
   type        = string
-}
-
-variable "cloudflare_zone_id" {
-  description = "Cloudflare Zone ID for your company domain (from Domain Overview -> API)"
-  type        = string
-}
-
-variable "domain" {
-  description = "Root company domain managed in Cloudflare (e.g. yourcompany.com)"
-  type        = string
+  default     = "app"
 }
 
 variable "env" {
-  description = "Environment name (prod or uat)"
+  description = "Environment name (e.g. prod, staging)"
   type        = string
   default     = "prod"
 }
 
+variable "cloudflare_account_id" {
+  description = "Cloudflare Account ID"
+  type        = string
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID for var.domain"
+  type        = string
+}
+
+variable "domain" {
+  description = "Root domain managed in Cloudflare"
+  type        = string
+}
+
 variable "admin_subdomain" {
-  description = "Subdomain for the TA Admin Next.js portal (e.g. admin or uat-admin)"
+  description = "Subdomain for the web portal"
   type        = string
   default     = "admin"
 }
 
 variable "api_subdomain" {
-  description = "Subdomain exposing ONLY /api/v1/public/* for the Cloudflare Workers landing page"
+  description = "Subdomain exposing /api/v1/public/*"
   type        = string
   default     = "api"
 }
 
 variable "media_subdomain" {
-  description = "Subdomain cached by Cloudflare CDN for public MinIO media assets"
+  description = "Subdomain routed to MinIO object storage"
   type        = string
   default     = "media"
 }
 
 variable "traefik_service_url" {
-  description = "Internal K3s Traefik service URL that cloudflared forwards traffic to"
+  description = "In-cluster Traefik HTTP service URL"
   type        = string
   default     = "http://traefik.kube-system.svc.cluster.local:80"
 }
 
 variable "enable_zero_trust_access" {
-  description = "Protect admin.<domain> with Cloudflare Zero Trust Access (email OTP restricted to company domain)"
+  description = "Gate admin_subdomain behind Cloudflare Access email domain policy"
   type        = bool
   default     = true
 }
 
 variable "allowed_email_domain" {
-  description = "Company email domain permitted by Cloudflare Zero Trust Access (defaults to var.domain)"
+  description = "Email domain allowed by Cloudflare Access (defaults to var.domain)"
   type        = string
   default     = ""
 }
 
 variable "enable_r2_backup_bucket" {
-  description = "Create a Cloudflare R2 bucket for nightly encrypted off-site Postgres & MinIO backups (10 GB/mo free)"
+  description = "Provision an R2 bucket for encrypted backups"
   type        = bool
   default     = true
 }
 
 variable "r2_location" {
-  description = "Cloudflare R2 region hint (APAC keeps backups near Cambodia/Singapore)"
+  description = "R2 bucket location hint"
   type        = string
   default     = "APAC"
 }

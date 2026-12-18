@@ -1,12 +1,9 @@
-# Copy to `inventory/hosts.ini` (git-ignored) and replace with your Ubuntu 24.04 server LAN IP(s).
-
 [k3s_server]
-ta-node-1 ansible_host=192.168.1.50 ansible_user=ubuntu
+node-1 ansible_host=192.168.1.50 ansible_user=ubuntu
 
-# Scale out later in your Company Data Center: uncomment new servers below and re-run site.yml!
 [k3s_workers]
-# ta-node-2 ansible_host=192.168.1.51 ansible_user=ubuntu
-# ta-node-3 ansible_host=192.168.1.52 ansible_user=ubuntu
+# node-2 ansible_host=192.168.1.51 ansible_user=ubuntu
+# node-3 ansible_host=192.168.1.52 ansible_user=ubuntu
 
 [k3s_cluster:children]
 k3s_server
