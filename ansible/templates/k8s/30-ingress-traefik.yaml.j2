@@ -1,4 +1,4 @@
-# Traefik Middlewares: security headers, public API rate limiting, and MinIO public bucket prefix rewrite
+# Traefik Middlewares: security headers + per-visitor Cloudflare IP rate limiting
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -20,15 +20,8 @@ spec:
   rateLimit:
     average: 60
     burst: 120
----
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: media-prefix-public
-  namespace: "{{ k8s_namespace }}"
-spec:
-  addPrefix:
-    prefix: /ta-admin-public
+    sourceCriterion:
+      requestHeaderName: CF-Connecting-IP
 ---
 # 1. Admin Portal: admin.<domain> -> Next.js Web
 apiVersion: networking.k8s.io/v1
@@ -53,7 +46,7 @@ spec:
                 port:
                   number: 3000
 ---
-# 2. Public Landing Page API: api.<domain>/api/v1/public -> NestJS API (rate-limited; admin routes blocked!)
+# 2. Public Landing Page API: api.<domain>/api/v1/public -> NestJS API (rate-limited per real client IP; admin routes blocked)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -76,22 +69,31 @@ spec:
                 port:
                   number: 3000
 ---
-# 3. Public Media CDN Origin: media.<domain>/<key> -> MinIO /ta-admin-public/<key>
+# 3. Media & Signed Private Storage Origin: media.<domain>/ta-admin-(public|private)/* -> MinIO :9000
+#    - ta-admin-public/*  : anonymous GetObject ONLY (no ListBucket XML), cached by Cloudflare CDN
+#    - ta-admin-private/* : requires valid SigV4 presigned URL (403 otherwise)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: ta-admin-public-media
+  name: ta-admin-media-storage
   namespace: "{{ k8s_namespace }}"
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: "{{ k8s_namespace }}-media-prefix-public@kubernetescrd"
+    traefik.ingress.kubernetes.io/router.middlewares: "{{ k8s_namespace }}-security-headers@kubernetescrd"
 spec:
   ingressClassName: traefik
   rules:
     - host: "{{ media_subdomain }}.{{ domain }}"
       http:
         paths:
-          - path: /
+          - path: /ta-admin-public/
+            pathType: Prefix
+            backend:
+              service:
+                name: minio
+                port:
+                  number: 9000
+          - path: /ta-admin-private/
             pathType: Prefix
             backend:
               service:

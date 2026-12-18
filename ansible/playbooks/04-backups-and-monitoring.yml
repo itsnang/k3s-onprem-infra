@@ -11,9 +11,9 @@
         group: root
         mode: "0600"
         content: |
-          BACKUP_PASSPHRASE='{{ vault_backup_encryption_passphrase }}'
-          TELEGRAM_BOT_TOKEN='{{ vault_telegram_bot_token }}'
-          TELEGRAM_CHAT_ID='{{ vault_telegram_chat_id }}'
+          BACKUP_PASSPHRASE={{ vault_backup_encryption_passphrase | quote }}
+          TELEGRAM_BOT_TOKEN={{ vault_telegram_bot_token | quote }}
+          TELEGRAM_CHAT_ID={{ vault_telegram_chat_id | string | quote }}
       no_log: true
       when: enable_offsite_backups | bool
 
@@ -54,7 +54,7 @@
 
     - name: Install nightly encrypted backup script
       ansible.builtin.template:
-        src: ../templates/backup-ta-admin.sh.j2
+        src: ../templates/backup-app.sh.j2
         dest: /usr/local/bin/ta-admin-backup.sh
         owner: root
         group: root
@@ -98,26 +98,42 @@
       when: enable_offsite_backups | bool
 
     # ── Part B: Prometheus + Grafana + Alertmanager -> Telegram ──────────────
-    - name: Render kube-prometheus-stack Helm values
-      ansible.builtin.template:
-        src: ../templates/prometheus-values.yaml.j2
-        dest: /opt/ta-admin-k3s/prometheus-values.yaml
-        owner: root
-        group: root
-        mode: "0600"
-      no_log: true
+    - name: Install or upgrade kube-prometheus-stack via Helm (transient secret values file)
       when: enable_monitoring | bool
+      block:
+        - name: Ensure root-only staging directory exists (supports standalone playbook execution)
+          ansible.builtin.file:
+            path: /opt/ta-admin-k3s
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
 
-    - name: Install or upgrade kube-prometheus-stack via Helm
-      ansible.builtin.shell: |
-        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
-        helm repo update
-        helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-          --namespace "{{ monitoring_namespace }}" \
-          --create-namespace \
-          --values /opt/ta-admin-k3s/prometheus-values.yaml \
-          --wait --timeout 10m
-      args:
-        executable: /bin/bash
-      when: enable_monitoring | bool
+        - name: Render kube-prometheus-stack Helm values
+          ansible.builtin.template:
+            src: ../templates/prometheus-values.yaml.j2
+            dest: /opt/ta-admin-k3s/prometheus-values.yaml
+            owner: root
+            group: root
+            mode: "0600"
+          no_log: true
+
+        - name: Install or upgrade pinned kube-prometheus-stack via Helm
+          ansible.builtin.shell: |
+            set -euo pipefail
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+            helm repo update
+            helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+              --version "{{ prometheus_chart_version }}" \
+              --namespace "{{ monitoring_namespace }}" \
+              --create-namespace \
+              --values /opt/ta-admin-k3s/prometheus-values.yaml \
+              --wait --timeout 10m
+          args:
+            executable: /bin/bash
+      always:
+        - name: Remove plaintext Helm values file containing Grafana & Telegram secrets
+          ansible.builtin.file:
+            path: /opt/ta-admin-k3s/prometheus-values.yaml
+            state: absent

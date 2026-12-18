@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: "ta-admin-migrate-{{ api_image_tag | regex_replace('[^a-zA-Z0-9-]', '-') | lower }}"
+  name: "{{ migrate_job_name }}"
   namespace: "{{ k8s_namespace }}"
 spec:
   backoffLimit: 2
@@ -22,3 +22,15 @@ spec:
                 name: ta-admin-config
             - secretRef:
                 name: ta-admin-secrets
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "192Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001

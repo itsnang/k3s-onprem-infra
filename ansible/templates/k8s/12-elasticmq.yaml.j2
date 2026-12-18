@@ -20,14 +20,14 @@ data:
     }
     queues {
       ta-admin-jobs-dlq {
-        defaultVisibilityTimeout = 60 seconds
+        defaultVisibilityTimeout = 30 seconds
       }
       ta-admin-jobs {
-        defaultVisibilityTimeout = 60 seconds
+        defaultVisibilityTimeout = 30 seconds
         receiveMessageWait = 20 seconds
         deadLettersQueue {
           name = "ta-admin-jobs-dlq"
-          maxReceiveCount = 5
+          maxReceiveCount = 3
         }
       }
     }
@@ -62,9 +62,19 @@ spec:
     spec:
       containers:
         - name: elasticmq
-          image: softwaremill/elasticmq-native:latest
+          image: softwaremill/elasticmq-native:1.5.7
           ports:
             - containerPort: 9324
+          readinessProbe:
+            tcpSocket:
+              port: 9324
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 9324
+            initialDelaySeconds: 15
+            periodSeconds: 20
           resources:
             requests:
               cpu: "50m"

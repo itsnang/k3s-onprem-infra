@@ -17,7 +17,7 @@ metadata:
   name: ta-admin-api
   namespace: "{{ k8s_namespace }}"
 spec:
-  replicas: {{ api_replicas }}
+  # Replicas are intentionally managed by 40-hpa.yaml (minReplicas = api_replicas)
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate
@@ -31,6 +31,8 @@ spec:
     metadata:
       labels:
         app: ta-admin-api
+      annotations:
+        checksum/config-secrets: "{{ config_secrets_sha256 }}"
     spec:
 {% if registry_pull_secret | default('') != '' %}
       imagePullSecrets:
@@ -71,3 +73,5 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001

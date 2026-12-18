@@ -105,6 +105,20 @@ spec:
               until mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do sleep 2; done
               mc mb --ignore-existing local/ta-admin-public
               mc mb --ignore-existing local/ta-admin-private
-              mc anonymous set download local/ta-admin-public
+              # Grant anonymous GetObject ONLY on ta-admin-public (explicitly blocks ListBucket XML enumeration)
+              cat <<'EOF' > /tmp/public-readonly.json
+              {
+                "Version": "2012-10-17",
+                "Statement": [
+                  {
+                    "Effect": "Allow",
+                    "Principal": {"AWS": ["*"]},
+                    "Action": ["s3:GetObject"],
+                    "Resource": ["arn:aws:s3:::ta-admin-public/*"]
+                  }
+                ]
+              }
+              EOF
+              mc anonymous set-json /tmp/public-readonly.json local/ta-admin-public
               mc anonymous set none local/ta-admin-private
               mc version enable local/ta-admin-private || true

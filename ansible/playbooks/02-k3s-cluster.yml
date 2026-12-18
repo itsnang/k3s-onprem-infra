@@ -8,9 +8,38 @@
         path: /usr/local/bin/k3s
       register: k3s_bin
 
-    - name: Install K3s server
+    - name: Ensure K3s auto-deploy manifests directory exists
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/server/manifests
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configure built-in Traefik to trust forwarded headers from K3s pod CIDR (cloudflared)
+      ansible.builtin.copy:
+        dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChartConfig
+          metadata:
+            name: traefik
+            namespace: kube-system
+          spec:
+            valuesContent: |-
+              ports:
+                web:
+                  forwardedHeaders:
+                    trustedIPs:
+                      - "10.42.0.0/16"
+
+    - name: Install K3s server (encrypted WireGuard pod network)
       ansible.builtin.shell: |
         curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server \
+          --flannel-backend=wireguard-native \
           --write-kubeconfig-mode 640 \
           --tls-san "{{ ansible_host }}"
       args:
@@ -37,10 +66,10 @@
         k3s_server_ip: "{{ ansible_host }}"
       no_log: true
 
-    - name: Install Helm 3 CLI (for Prometheus/Grafana monitoring stack)
+    - name: Install pinned Helm 3 CLI (for Prometheus/Grafana monitoring stack)
       ansible.builtin.shell: |
         if ! command -v helm >/dev/null 2>&1; then
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION="v3.17.2" bash
         fi
       args:
         executable: /bin/bash

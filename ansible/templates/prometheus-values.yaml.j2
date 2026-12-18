@@ -28,7 +28,13 @@ alertmanager:
       group_wait: 30s
       group_interval: 5m
       repeat_interval: 4h
+      routes:
+        # Silence built-in always-firing Watchdog & InfoInhibitor alerts so Telegram is never spammed
+        - matchers:
+            - 'alertname =~ "Watchdog|InfoInhibitor"'
+          receiver: "null"
     receivers:
+      - name: "null"
       - name: "telegram-ops"
         telegram_configs:
           - bot_token: "{{ vault_telegram_bot_token }}"

@@ -41,11 +41,11 @@ postgres_db: "ta_admin"
 postgres_storage_size: "20Gi"
 minio_storage_size: "50Gi"
 
-# ── Email (Microsoft 365 Graph API — $0 with company license) ────────────────
+# ── Email (Resend or AWS SESv2 — matches current ta-admin-api EmailService) ─
 mail_from: "noreply@yourcompany.com"
 mail_from_name: "T.A Coin Admin"
-mail_ms_tenant_id: "" # From Microsoft Entra ID App Overview
-mail_ms_client_id: "" # From Microsoft Entra ID App Overview
+# Optional: set AWS region (e.g. "ap-southeast-1") if sending via AWS SESv2 instead of Resend
+mail_ses_region: ""
 
 # ── Off-Site Encrypted Backups (Cloudflare R2 or S3) ─────────────────────────
 enable_offsite_backups: true
@@ -56,3 +56,4 @@ r2_bucket: "ta-admin-prod-backups"
 # ── Monitoring (Prometheus + Grafana + Alertmanager -> Telegram) ─────────────
 enable_monitoring: true
 monitoring_namespace: "monitoring"
+prometheus_chart_version: "70.4.2"

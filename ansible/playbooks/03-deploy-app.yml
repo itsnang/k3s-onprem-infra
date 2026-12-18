@@ -1,0 +1,179 @@
+---
+- name: "03 | Deploy TA Admin stack (Postgres, MinIO, ElasticMQ, API, Web, Traefik, cloudflared, HPA)"
+  hosts: k3s_server
+  become: true
+  vars:
+    manifest_dir: "/opt/ta-admin-k3s/{{ env }}"
+  tasks:
+    - name: Compute Kubernetes-safe migration Job name (<= 63 chars)
+      ansible.builtin.set_fact:
+        migrate_job_name: "{{ ('ta-admin-migrate-' ~ (api_image_tag | regex_replace('[^a-zA-Z0-9-]', '-') | lower))[:63] | regex_replace('-+$', '') }}"
+
+    - name: Create root-only manifest staging directory
+      ansible.builtin.file:
+        path: "{{ manifest_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Render namespace manifest
+      ansible.builtin.template:
+        src: "../templates/k8s/00-namespace.yaml.j2"
+        dest: "{{ manifest_dir }}/00-namespace.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Apply namespace
+      ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/00-namespace.yaml"
+      changed_when: true
+
+    - name: Apply ConfigMap & Secrets transiently (deleted from disk immediately after apply)
+      block:
+        - name: Render ConfigMap & Secrets manifest
+          ansible.builtin.template:
+            src: "../templates/k8s/01-config-secrets.yaml.j2"
+            dest: "{{ manifest_dir }}/01-config-secrets.yaml"
+            owner: root
+            group: root
+            mode: "0600"
+          no_log: true
+
+        - name: Compute SHA-256 checksum of ConfigMap & Secrets for automatic pod rollout on rotation
+          ansible.builtin.stat:
+            path: "{{ manifest_dir }}/01-config-secrets.yaml"
+            get_checksum: true
+            checksum_algorithm: sha256
+          register: config_secrets_stat
+          no_log: true
+
+        - name: Record config/secret checksum fact
+          ansible.builtin.set_fact:
+            config_secrets_sha256: "{{ config_secrets_stat.stat.checksum }}"
+          no_log: true
+
+        - name: Apply ConfigMap & Secrets to K3s
+          ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/01-config-secrets.yaml"
+          changed_when: true
+      always:
+        - name: Remove plaintext ConfigMap & Secrets file from staging disk
+          ansible.builtin.file:
+            path: "{{ manifest_dir }}/01-config-secrets.yaml"
+            state: absent
+
+    - name: Create or update private container registry imagePullSecret via 0600 file (never on CLI argv)
+      when:
+        - registry_pull_secret | default('') != ''
+        - vault_registry_password | default('') != ''
+      block:
+        - name: Write temporary root-only Docker config JSON
+          ansible.builtin.copy:
+            dest: "{{ manifest_dir }}/.dockerconfig.json"
+            owner: root
+            group: root
+            mode: "0600"
+            content: "{{ {'auths': {registry_server: {'username': registry_username, 'password': vault_registry_password, 'auth': ((registry_username ~ ':' ~ vault_registry_password) | b64encode)}}} | to_json }}"
+          no_log: true
+
+        - name: Apply imagePullSecret from temporary Docker config JSON
+          ansible.builtin.shell: |
+            set -euo pipefail
+            k3s kubectl create secret generic "{{ registry_pull_secret }}" \
+              --namespace "{{ k8s_namespace }}" \
+              --type=kubernetes.io/dockerconfigjson \
+              --from-file=.dockerconfigjson="{{ manifest_dir }}/.dockerconfig.json" \
+              --dry-run=client -o yaml | k3s kubectl apply -f -
+          args:
+            executable: /bin/bash
+          no_log: true
+      always:
+        - name: Remove temporary Docker config JSON from staging disk
+          ansible.builtin.file:
+            path: "{{ manifest_dir }}/.dockerconfig.json"
+            state: absent
+
+    - name: Render non-secret Kubernetes manifests from Jinja2 templates
+      ansible.builtin.template:
+        src: "../templates/k8s/{{ item }}.j2"
+        dest: "{{ manifest_dir }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - 10-postgres.yaml
+        - 11-minio.yaml
+        - 12-elasticmq.yaml
+        - 20-migrate-job.yaml
+        - 20-api.yaml
+        - 21-web.yaml
+        - 30-ingress-traefik.yaml
+        - 31-cloudflared.yaml
+        - 40-hpa.yaml
+
+    - name: Delete previous MinIO bucket-init Job so re-deploys reconcile bucket policy cleanly
+      ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} delete job minio-init-buckets --ignore-not-found"
+      changed_when: false
+
+    - name: Apply stateful data layer (Postgres, MinIO, ElasticMQ)
+      ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/{{ item }}"
+      loop:
+        - 10-postgres.yaml
+        - 11-minio.yaml
+        - 12-elasticmq.yaml
+      changed_when: true
+
+    - name: Wait for PostgreSQL and MinIO StatefulSets to become ready
+      ansible.builtin.command: >
+        k3s kubectl -n {{ k8s_namespace }} rollout status statefulset/{{ item }} --timeout=180s
+      loop:
+        - postgres
+        - minio
+      changed_when: false
+
+    - name: Wait for ElasticMQ Deployment and MinIO bucket-init Job to complete
+      ansible.builtin.shell: |
+        set -euo pipefail
+        k3s kubectl -n "{{ k8s_namespace }}" rollout status deployment/elasticmq --timeout=180s
+        k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete job/minio-init-buckets --timeout=120s
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Run TypeORM database migrations before rolling out API
+      ansible.builtin.shell: |
+        set -euo pipefail
+        k3s kubectl -n "{{ k8s_namespace }}" delete job "{{ migrate_job_name }}" --ignore-not-found
+        k3s kubectl apply -f "{{ manifest_dir }}/20-migrate-job.yaml"
+        k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete "job/{{ migrate_job_name }}" --timeout=180s
+      args:
+        executable: /bin/bash
+      when: (skip_migrate | default(false) | bool) == false
+
+    - name: Apply API, Web, Traefik Ingress, cloudflared, and HPA manifests
+      ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/{{ item }}"
+      loop:
+        - 20-api.yaml
+        - 21-web.yaml
+        - 30-ingress-traefik.yaml
+        - 31-cloudflared.yaml
+        - 40-hpa.yaml
+      changed_when: true
+
+    - name: Verify zero-downtime rollout health on API, Web, and cloudflared
+      ansible.builtin.command: >
+        k3s kubectl -n {{ k8s_namespace }} rollout status deployment/{{ item }} --timeout=180s
+      loop:
+        - ta-admin-api
+        - ta-admin-web
+        - cloudflared
+      changed_when: false
+
+    - name: Print live pod summary
+      ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,ingress,hpa"
+      register: k3s_summary
+      changed_when: false
+
+    - name: Show deployment status
+      ansible.builtin.debug:
+        var: k3s_summary.stdout_lines

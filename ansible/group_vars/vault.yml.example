@@ -18,9 +18,10 @@ vault_cloudflare_tunnel_token: "eyJ_PASTE_TUNNEL_TOKEN_HERE"
 # Private Container Registry Token (e.g. GitHub PAT with read:packages for GHCR)
 vault_registry_password: "ghp_PASTE_READ_PACKAGES_TOKEN"
 
-# Microsoft 365 Graph Client Secret (leave blank if using Resend instead)
-vault_mail_ms_client_secret: ""
+# Email Provider Credentials (use Resend API key OR AWS SESv2 IAM keys if mail_ses_region is set)
 vault_mail_resend_api_key: ""
+vault_aws_ses_access_key_id: ""
+vault_aws_ses_secret_access_key: ""
 
 # Off-Site Backup Encryption Passphrase & Cloudflare R2 API Keys
 vault_backup_encryption_passphrase: "CHANGE_ME_BACKUP_PASSPHRASE"

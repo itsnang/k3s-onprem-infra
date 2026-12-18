@@ -17,7 +17,7 @@ metadata:
   name: ta-admin-web
   namespace: "{{ k8s_namespace }}"
 spec:
-  replicas: {{ web_replicas }}
+  # Replicas are intentionally managed by 40-hpa.yaml (minReplicas = web_replicas)
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate
@@ -62,11 +62,13 @@ spec:
             periodSeconds: 10
             failureThreshold: 6
           livenessProbe:
-            httpGet:
-              path: /login
+            tcpSocket:
               port: 3000
-            initialDelaySeconds: 25
+            initialDelaySeconds: 20
             periodSeconds: 20
             failureThreshold: 3
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001

@@ -44,6 +44,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "k3s" {
 
     ingress_rule {
       hostname = local.media_fqdn
+      path     = "^/ta-admin-(public|private)/.+$"
       service  = var.traefik_service_url
     }
 

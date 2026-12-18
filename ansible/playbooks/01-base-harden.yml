@@ -20,8 +20,6 @@
           - ufw
           - fail2ban
           - unattended-upgrades
-          - open-iscsi
-          - nfs-common
           - rclone
         state: present
 
@@ -44,6 +42,22 @@
         regexp: '^([^#].*\s+swap\s+.*)$'
         replace: '# \1'
 
+    - name: Persist required K3s kernel modules across reboots
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/k3s.conf
+        mode: "0644"
+        content: |
+          overlay
+          br_netfilter
+
+    - name: Load required K3s kernel modules immediately
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - overlay
+        - br_netfilter
+
     - name: Configure kernel networking sysctls for K3s
       ansible.builtin.copy:
         dest: /etc/sysctl.d/99-k3s.conf
@@ -51,6 +65,7 @@
         content: |
           net.ipv4.ip_forward = 1
           net.bridge.bridge-nf-call-iptables = 1
+          net.bridge.bridge-nf-call-ip6tables = 1
           fs.inotify.max_user_watches = 524288
           fs.inotify.max_user_instances = 512
       notify: Reload sysctl
@@ -67,7 +82,7 @@
         proto: tcp
         src: "{{ lan_cidr }}"
 
-    - name: Allow K3s API & Flannel VXLAN strictly from internal LAN CIDR (for future worker nodes)
+    - name: Allow K3s API, Kubelet & Flannel WireGuard strictly from internal LAN CIDR (for future worker nodes)
       community.general.ufw:
         rule: allow
         port: "{{ item.port }}"
@@ -76,11 +91,21 @@
       loop:
         - { port: "6443", proto: "tcp" }  # K3s API server
         - { port: "10250", proto: "tcp" } # Kubelet metrics
-        - { port: "8472", proto: "udp" }  # Flannel VXLAN
+        - { port: "51820", proto: "udp" } # Flannel WireGuard (IPv4)
+        - { port: "51821", proto: "udp" } # Flannel WireGuard (IPv6)
 
-    - name: Allow K3s pod & service CIDRs inside cluster
+    - name: Allow K3s pod & service CIDRs incoming to host
       community.general.ufw:
         rule: allow
+        src: "{{ item }}"
+      loop:
+        - "10.42.0.0/16"
+        - "10.43.0.0/16"
+
+    - name: Allow routed/forwarded traffic for K3s pod & service CIDRs
+      community.general.ufw:
+        rule: allow
+        route: true
         src: "{{ item }}"
       loop:
         - "10.42.0.0/16"
