@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: "{{ app_name }}-{{ env }}"
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: "{{ gitops_repo_url }}"
+    targetRevision: "{{ gitops_target_revision }}"
+    path: "{{ gitops_path }}"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: "{{ k8s_namespace }}"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

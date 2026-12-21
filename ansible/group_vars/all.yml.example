@@ -14,6 +14,12 @@ k3s_version: "v1.31.6+k3s1"
 k8s_storage_class: "local-path"
 ngf_version: "2.9.2"
 
+enable_argocd: true
+argocd_chart_version: "10.20.12"
+gitops_repo_url: ""
+gitops_target_revision: "main"
+gitops_path: "k8s/overlays/prod"
+
 api_image_repo: "ghcr.io/org/api"
 api_image_tag: "sha-CHANGE_ME"
 web_image_repo: "ghcr.io/org/web"

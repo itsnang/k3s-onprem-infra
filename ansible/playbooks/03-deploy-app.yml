@@ -169,6 +169,60 @@
         - cloudflared
       changed_when: false
 
+    - name: Register Argo CD private GitOps repository credentials
+      when:
+        - enable_argocd | default(false) | bool
+        - gitops_repo_url | default('') != ''
+        - vault_gitops_repo_token | default('') != ''
+      block:
+        - name: Write temporary Argo CD repo secret manifest
+          ansible.builtin.copy:
+            dest: "{{ manifest_dir }}/.argocd-repo-secret.yaml"
+            owner: root
+            group: root
+            mode: "0600"
+            content: |
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: "{{ app_name }}-{{ env }}-repo"
+                namespace: argocd
+                labels:
+                  argocd.argoproj.io/secret-type: repository
+              type: Opaque
+              stringData:
+                type: git
+                url: "{{ gitops_repo_url }}"
+                username: git
+                password: "{{ vault_gitops_repo_token }}"
+          no_log: true
+
+        - name: Apply Argo CD repo secret
+          ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/.argocd-repo-secret.yaml"
+          changed_when: true
+      always:
+        - name: Delete temporary Argo CD repo secret file
+          ansible.builtin.file:
+            path: "{{ manifest_dir }}/.argocd-repo-secret.yaml"
+            state: absent
+
+    - name: Apply Argo CD Application manifest
+      when:
+        - enable_argocd | default(false) | bool
+        - gitops_repo_url | default('') != ''
+      block:
+        - name: Render Argo CD Application manifest
+          ansible.builtin.template:
+            src: "../templates/k8s/50-argocd-app.yaml.j2"
+            dest: "{{ manifest_dir }}/50-argocd-app.yaml"
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Apply Argo CD Application
+          ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/50-argocd-app.yaml"
+          changed_when: true
+
     - name: Get cluster workload status
       ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,gateway,httproute,hpa"
       register: k3s_summary
