@@ -6,7 +6,7 @@ End-to-end setup and operations guide for running a containerized web stack (`Ne
 
 - **Hypervisor:** Proxmox VE on a single server (Phase 1), expanding to 3 physical nodes (Phase 2).
 - **Ingress:** Outbound `cloudflared` pods → **NGINX Gateway Fabric** (`Gateway API` `v2.9.2`, `ClusterIP`-only, `CF-Connecting-IP` rate limit, zero open router ports).
-- **CI/CD (GitOps Pull):** GitHub Actions builds and pushes images to `ghcr.io` → **Argo CD** inside K3s polls Git outbound, runs the `PreSync` DB migration Job, and rolls out updated pods with `maxUnavailable: 0`.
+- **CI/CD (GitOps Pull + Blue/Green):** GitHub Actions builds and pushes images to `ghcr.io` → **Argo CD** polls Git outbound, runs the `PreSync` DB migration Job, and **Argo Rollouts** executes a Blue/Green cutover (`api`/`web` active + preview services, 120s warm Blue window for 1-second rollback).
 - **Backups & Alerts:** Nightly AES-256 encrypted backups to Cloudflare R2 + `kube-prometheus-stack` → Telegram alerts + external uptime check for office power/ISP outages.
 
 ---
@@ -117,8 +117,8 @@ ansible-playbook playbooks/site.yml --ask-vault-pass
 
 This runs 4 idempotent playbooks in order:
 1. `01-base-harden.yml` — timezone, unattended security upgrades, swap off, `overlay`/`br_netfilter` modules, sysctl, UFW (LAN-only SSH/K3s + pod routing, zero public HTTP/HTTPS ports), `fail2ban`.
-2. `02-k3s-cluster.yml` — pinned K3s (`--disable=traefik`, `--flannel-backend=wireguard-native`), Helm 3, Gateway API CRDs + **NGINX Gateway Fabric**, **Argo CD**, and any `[k3s_workers]` nodes.
-3. `03-deploy-app.yml` — namespace, transient ConfigMap/Secrets + registry `imagePullSecret` (deleted from staging disk immediately after apply), PostgreSQL 16, MinIO (`s3:GetObject`-only public policy), ElasticMQ, DB migration Job, rolling `api` + `web` deployments, NGINX `Gateway`/`HTTPRoute`s + `CF-Connecting-IP` rate limit, `cloudflared`, HPA, and Argo CD `Application`.
+2. `02-k3s-cluster.yml` — pinned K3s (`--disable=traefik`, `--flannel-backend=wireguard-native`), Helm 3, Gateway API CRDs + **NGINX Gateway Fabric**, **Argo Rollouts** (Blue/Green), **Argo CD**, and any `[k3s_workers]` nodes.
+3. `03-deploy-app.yml` — namespace, transient ConfigMap/Secrets + registry `imagePullSecret` (deleted from staging disk immediately after apply), PostgreSQL 16, MinIO (`s3:GetObject`-only public policy), ElasticMQ, DB migration Job, Blue/Green `api` + `web` Rollouts, NGINX `Gateway`/`HTTPRoute`s + `CF-Connecting-IP` rate limit, `cloudflared`, HPA, and Argo CD `Application`.
 4. `04-backups-and-monitoring.yml` — nightly AES-256 encrypted Postgres + MinIO backup to R2 (`systemd` timer + Telegram failure alert) and pinned `kube-prometheus-stack` with Alertmanager → Telegram (`Watchdog` silenced).
 
 ---
@@ -128,8 +128,9 @@ This runs 4 idempotent playbooks in order:
 SSH into the K3s VM and verify workloads:
 
 ```bash
-sudo k3s kubectl -n <app>-prod get pods,gateway,httproute,hpa
+sudo k3s kubectl -n <app>-prod get pods,rollouts,gateway,httproute,hpa
 sudo k3s kubectl -n nginx-gateway get pods
+sudo k3s kubectl -n argo-rollouts get pods
 sudo k3s kubectl -n argocd get pods
 ```
 
@@ -141,8 +142,8 @@ Confirm:
 Seed initial departments and superadmin (first deploy only):
 
 ```bash
-sudo k3s kubectl -n <app>-prod exec deploy/api -- npm run prod:departments
-sudo k3s kubectl -n <app>-prod exec deploy/api -- \
+sudo k3s kubectl -n <app>-prod exec svc/api -- npm run prod:departments
+sudo k3s kubectl -n <app>-prod exec svc/api -- \
   env EMAIL="admin@yourcompany.com" NAME="Super Admin" npm run prod:superadmin
 ```
 
@@ -178,20 +179,21 @@ Prometheus runs inside your office server, so if office power or internet goes d
 
 ## Step 7 — Day-2 Operations, Rollback & Disaster Recovery
 
-### Release a New Version
-- **With Argo CD (recommended):** GitHub Actions builds and pushes `sha-<commit>` to `ghcr.io` and updates the image tag in your GitOps repo. Argo CD polls Git outbound, runs the `PreSync` migration Job, and rolls out pods with zero downtime.
+### Release a New Version (Blue/Green)
+- **With Argo CD (recommended):** GitHub Actions builds and pushes `sha-<commit>` to `ghcr.io` and updates the image tag in your GitOps repo. Argo CD polls Git outbound, runs the `PreSync` migration Job, and Argo Rollouts brings up 100% Green pods on `api-preview` / `web-preview`, waits `autoPromotionSeconds: 30` (or pauses for manual approval if `blue_green_auto_promote: false`), and cuts 100% of live traffic over atomically while keeping Blue warm for 120s.
 - **Manual Ansible deploy:** update `api_image_tag` / `web_image_tag` in `ansible/group_vars/all.yml` and run:
   ```bash
   ansible-playbook playbooks/03-deploy-app.yml --ask-vault-pass
   ```
 
 ### Rollback
-- **GitOps rollback:** revert the tag commit in Git (Argo CD auto-syncs) or click **Rollback** in the Argo CD UI.
-- **Direct K3s rollback:**
-  ```bash
-  sudo k3s kubectl -n <app>-prod rollout undo deployment/api
-  sudo k3s kubectl -n <app>-prod rollout undo deployment/web
-  ```
+- **Instant Blue/Green rollback (within 120s warm window or anytime via Argo Rollouts / Argo CD):**
+  - Revert the tag commit in Git (Argo CD auto-syncs) or click **Abort / Rollback** in the Argo CD UI.
+  - Or from CLI (with `kubectl-argo-rollouts` plugin):
+    ```bash
+    kubectl argo rollouts undo api -n <app>-prod
+    kubectl argo rollouts undo web -n <app>-prod
+    ```
 - **VM-level rollback (before major OS/K3s upgrades):** take a Proxmox snapshot before patching and roll back from Proxmox VE if needed.
 
 ### Restore an Encrypted Off-Site Backup from Cloudflare R2

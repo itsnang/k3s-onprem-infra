@@ -8,8 +8,8 @@ For the full Proxmox VM, Cloudflare, Ansible, Argo CD, backup/restore, and Phase
 
 - `terraform/` — Cloudflare Named Tunnel, DNS CNAMEs, Access policy, and R2 backup bucket.
 - `ansible/playbooks/01-base-harden.yml` — OS updates, swap off, kernel modules/sysctl, UFW (LAN-only), fail2ban.
-- `ansible/playbooks/02-k3s-cluster.yml` — K3s server (`--disable=traefik`, `wireguard-native` Flannel), Helm, NGINX Gateway Fabric (`Gateway API`), Argo CD, worker join.
-- `ansible/playbooks/03-deploy-app.yml` — Stateful data services, DB migration job (`PreSync` hook), rolling API/Web deploy, Gateway/HTTPRoutes, `cloudflared`, HPA, Argo CD Application.
+- `ansible/playbooks/02-k3s-cluster.yml` — K3s server (`--disable=traefik`, `wireguard-native` Flannel), Helm, NGINX Gateway Fabric (`Gateway API`), Argo Rollouts (Blue/Green), Argo CD, worker join.
+- `ansible/playbooks/03-deploy-app.yml` — Stateful data services, DB migration job (`PreSync` hook), Blue/Green API/Web Rollouts, Gateway/HTTPRoutes, `cloudflared`, HPA, Argo CD Application.
 - `ansible/playbooks/04-backups-and-monitoring.yml` — Nightly AES-256 encrypted R2 backups and `kube-prometheus-stack`.
 
 ## Usage

@@ -16,6 +16,8 @@ ngf_version: "2.9.2"
 
 enable_argocd: true
 argocd_chart_version: "10.20.12"
+argo_rollouts_chart_version: "2.44.1"
+blue_green_auto_promote: true
 gitops_repo_url: ""
 gitops_target_revision: "main"
 gitops_path: "k8s/overlays/prod"

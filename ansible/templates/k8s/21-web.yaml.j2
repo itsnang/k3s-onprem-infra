@@ -11,18 +11,33 @@ spec:
       port: 3000
       targetPort: 3000
 ---
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-preview
+  namespace: "{{ k8s_namespace }}"
+spec:
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
 metadata:
   name: web
   namespace: "{{ k8s_namespace }}"
 spec:
   revisionHistoryLimit: 5
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+    blueGreen:
+      activeService: web
+      previewService: web-preview
+      autoPromotionEnabled: {{ blue_green_auto_promote | default(true) | bool | lower }}
+      autoPromotionSeconds: 30
+      scaleDownDelaySeconds: 120
   selector:
     matchLabels:
       app: web

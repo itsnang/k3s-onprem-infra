@@ -5,8 +5,8 @@ metadata:
   namespace: "{{ k8s_namespace }}"
 spec:
   scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
     name: api
   minReplicas: {{ api_replicas }}
   maxReplicas: {{ api_max_replicas }}
@@ -25,8 +25,8 @@ metadata:
   namespace: "{{ k8s_namespace }}"
 spec:
   scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
     name: web
   minReplicas: {{ web_replicas }}
   maxReplicas: {{ web_max_replicas }}
