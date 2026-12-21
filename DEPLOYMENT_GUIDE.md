@@ -1,225 +1,195 @@
 # On-Premise K3s Deployment & Setup Guide
 
-End-to-end setup and operations guide for running a containerized web stack (`Next.js` + `NestJS` + `PostgreSQL 16` + `MinIO` + `ElasticMQ`) on **Proxmox VE + Ubuntu 24.04 LTS + K3s + NGINX Gateway Fabric + Argo CD + Cloudflare Tunnel**.
+End-to-end setup and operations guide for running `dev`, `uat`, and `prod` environments (`Next.js` + `NestJS` + `PostgreSQL 16` + `MinIO` + `ElasticMQ`) on **Proxmox VE + Ubuntu 24.04 LTS + K3s + NGINX Gateway Fabric + Argo Rollouts (Blue/Green) + Argo CD + Cloudflare Tunnel**.
 
-## Architecture Summary
+## Environment Matrix
 
-- **Hypervisor:** Proxmox VE on a single server (Phase 1), expanding to 3 physical nodes (Phase 2).
-- **Ingress:** Outbound `cloudflared` pods → **NGINX Gateway Fabric** (`Gateway API` `v2.9.2`, `ClusterIP`-only, `CF-Connecting-IP` rate limit, zero open router ports).
-- **CI/CD (GitOps Pull + Blue/Green):** GitHub Actions builds and pushes images to `ghcr.io` → **Argo CD** polls Git outbound, runs the `PreSync` DB migration Job, and **Argo Rollouts** executes a Blue/Green cutover (`api`/`web` active + preview services, 120s warm Blue window for 1-second rollback).
-- **Backups & Alerts:** Nightly AES-256 encrypted backups to Cloudflare R2 + `kube-prometheus-stack` → Telegram alerts + external uptime check for office power/ISP outages.
+| | `dev` | `uat` | `prod` |
+|---|---|---|---|
+| **Proxmox VM** | `k3s-nonprod` (`<app>-dev`) | `k3s-nonprod` (`<app>-uat`) | `k3s-prod` (`<app>-prod`) |
+| **Subdomains** | `dev-admin.*`, `dev-api.*`, `dev-media.*` | `uat-admin.*`, `uat-api.*`, `uat-media.*` | `admin.*`, `api.*`, `media.*` |
+| **Git Branch** | `develop` | `uat` | `main` |
+| **Replicas (HPA)** | `1` (`max: 2`) | `1` (`max: 3`) | `2` (`max: 6`) |
+| **Swagger** | Enabled | Enabled | Disabled |
+| **Blue/Green Promote** | Auto (`30s` soak) | Auto (`30s` soak) | Manual approval (`blue_green_auto_promote: false`) |
+| **R2 Off-Site Backup** | Off | Nightly (`02:30`) | Nightly (`02:00`, 30d R2) |
+| **Monitoring** | Shared (`uat` owns `k3s-nonprod`) | Prometheus + Grafana + Telegram | Prometheus + Grafana + Telegram + External Uptime |
 
 ---
 
 ## Prerequisites
 
-- **Hardware (Phase 1):** 1 server running **Proxmox VE 8/9** (8+ threads, 16–32 GB RAM, 500 GB+ NVMe SSD).
+- **Hardware (Phase 1):** 1 server running **Proxmox VE 8/9** (8+ threads, 32 GB RAM recommended for 2 VMs, 500 GB+ NVMe SSD).
 - **Control machine:** Linux, macOS, or Windows WSL2 with `terraform >= 1.10`, `ansible`, and `ssh-keyscan`.
 - **Cloudflare:** Managed domain (`Zone ID`, `Account ID`), API token with permissions:
   - Account: `Cloudflare Tunnel:Edit`, `Access: Apps and Policies:Edit`, `Workers R2 Storage:Edit`
   - Zone: `DNS:Edit`
 - **Container registry:** GitHub PAT (`read:packages`) for private `ghcr.io` pulls + read-only repo token for Argo CD (if GitOps repo is private).
-- **Telegram:** Bot token from `@BotFather` and target Ops group chat ID (`-100...`).
+- **Telegram:** Bot token from `@BotFather` and Ops group chat ID (`-100...`).
 
 ---
 
-## Step 1 — Create the Ubuntu 24.04 VM on Proxmox VE
+## Step 1 — Create Ubuntu 24.04 VMs on Proxmox VE
 
-Create 1 VM for Phase 1 (`k3s-node-1`):
+Use **2 VMs** on a single Proxmox host so `dev`/`uat` upgrades never impact `prod`:
 
-| Setting | Recommended (16 GB Host) | Recommended (32 GB Host) |
-|---|---|---|
-| OS | Ubuntu Server 24.04 LTS | Ubuntu Server 24.04 LTS |
-| CPU | 4–6 vCPU (`host` type) | 6–8 vCPU (`host` type) |
-| RAM | 12 GB | 24 GB |
-| Disk | 200+ GB (`virtio-scsi`, `discard=on`, SSD emulation) | 300+ GB (`virtio-scsi`, `discard=on`, SSD emulation) |
-| Network | Static LAN IP (e.g. `192.168.1.50/24`), bridged `vmbr0` | Static LAN IP (e.g. `192.168.1.50/24`), bridged `vmbr0` |
+| VM | Purpose | vCPU | RAM (32 GB Host) | Disk (`virtio-scsi`, `discard=on`) | Static LAN IP |
+|---|---|---|---|---|---|
+| `k3s-nonprod` | Runs `dev` + `uat` namespaces | 4 (`host`) | 10 GB | 150 GB | `192.168.1.40` |
+| `k3s-prod` | Dedicated `prod` K3s cluster | 6 (`host`) | 18 GB | 250+ GB | `192.168.1.50` |
 
-Inside the fresh VM:
+Inside each fresh Ubuntu Server 24.04 LTS VM:
 1. Enable SSH key authentication for your admin user (e.g. `ubuntu`) with passwordless `sudo`.
 2. Install `qemu-guest-agent`:
    ```bash
    sudo apt update && sudo apt install -y qemu-guest-agent
    sudo systemctl enable --now qemu-guest-agent
    ```
-3. In the Proxmox UI, take a clean baseline VM snapshot (`pre-k3s-bootstrap`).
+3. Take a clean baseline snapshot (`pre-k3s-bootstrap`) in the Proxmox UI.
 
 ---
 
-## Step 2 — Provision Cloudflare Edge & R2 Bucket (Terraform)
+## Step 2 — Provision Cloudflare Edge & R2 Buckets (Terraform)
 
-Run Terraform manually from `terraform/`. For shared/production state, uncomment the encrypted `backend "s3"` block in `terraform/versions.tf` before running `terraform init`.
+Run Terraform once per environment (`dev`, `uat`, `prod`) using separate workspaces (or separate remote S3/R2 state keys via `backend "s3"` in `terraform/versions.tf`).
 
 ```powershell
 cd terraform
-Copy-Item terraform.tfvars.example terraform.tfvars
-```
+Copy-Item env\<env>.tfvars.example env\<env>.tfvars
+# Edit env\<env>.tfvars: project, cloudflare_account_id, cloudflare_zone_id, domain
 
-Edit `terraform.tfvars`:
-- Set `project` (short slug, e.g. `myapp` — must match `app_name` in Ansible), `env` (`prod`), `cloudflare_account_id`, `cloudflare_zone_id`, and `domain`.
-- Keep `enable_zero_trust_access = true` to gate `admin.<domain>` behind `@yourcompany.com` email login.
-- Keep `enable_r2_backup_bucket = true` to create `<project>-<env>-backups` in R2.
-
-Apply and capture the tunnel token:
-
-```powershell
 $env:CLOUDFLARE_API_TOKEN = "<cloudflare-api-token>"
 terraform init
-terraform plan
-terraform apply
+terraform workspace select -or-create <env>
+terraform plan  -var-file="env/<env>.tfvars"
+terraform apply -var-file="env/<env>.tfvars"
 
+# Save this token for Step 3 (inventories/<env>/group_vars/vault.yml):
 terraform output -raw tunnel_token
 ```
 
-In the Cloudflare Dashboard (**R2 → Manage R2 API Tokens**), create an Object Read & Write token scoped to the `<project>-<env>-backups` bucket and save the Access Key ID and Secret Access Key for Step 3.
+In Cloudflare Dashboard (**R2 → Manage R2 API Tokens**), create scoped Object Read & Write API keys for `<project>-uat-backups` and `<project>-prod-backups`.
 
 ---
 
-## Step 3 — Configure Ansible Inventory & Encrypted Vault
+## Step 3 — Configure Per-Environment Ansible Inventories & Vaults
 
-Run Ansible from WSL2 Ubuntu, Linux, or macOS:
+Run Ansible from WSL2 Ubuntu, Linux, or macOS. Use a **separate Vault password** for `prod` vs `dev`/`uat`.
 
 ```bash
 cd ansible
-cp inventory/hosts.ini.example inventory/hosts.ini
-cp group_vars/all.yml.example group_vars/all.yml
-cp group_vars/vault.yml.example group_vars/vault.yml
+for env in dev uat prod; do
+  cp inventories/$env/hosts.ini.example inventories/$env/hosts.ini
+  cp inventories/$env/group_vars/all.yml.example inventories/$env/group_vars/all.yml
+  cp inventories/$env/group_vars/vault.yml.example inventories/$env/group_vars/vault.yml
+done
+
+# Trust both VM SSH host keys once (host_key_checking stays enabled):
+ssh-keyscan -H 192.168.1.40 192.168.1.50 >> ~/.ssh/known_hosts
+
+# Install community.general collection once:
+ansible-galaxy collection install community.general
 ```
 
-1. **Edit `inventory/hosts.ini`** with your Proxmox Ubuntu VM's static LAN IP under `[k3s_server]`.
-2. **Trust the SSH host key once** (`host_key_checking` stays enabled):
+For each environment (`dev`, `uat`, `prod`):
+1. Edit `inventories/<env>/hosts.ini` with the target VM LAN IP.
+2. Edit `inventories/<env>/group_vars/all.yml` (`app_name` must match `project` in `terraform/env/<env>.tfvars`, plus `domain`, image repos/tags, email sender, `r2_endpoint`, and `gitops_repo_url`).
+3. Fill real secrets into `inventories/<env>/group_vars/vault.yml` (`openssl rand -hex 24`) and encrypt it:
    ```bash
-   ssh-keyscan -H 192.168.1.50 >> ~/.ssh/known_hosts
-   ```
-3. **Edit `group_vars/all.yml`**:
-   - Match `app_name` and `env` to `project` and `env` from `terraform.tfvars`.
-   - Set `domain`, `lan_cidr`, `api_image_repo`, `api_image_tag`, `web_image_repo`, `web_image_tag`.
-   - Set `mail_from`, `mail_from_name` (and `mail_ses_region` if using AWS SESv2 instead of Resend).
-   - Set `r2_endpoint` (`https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com`).
-   - Set `gitops_repo_url`, `gitops_target_revision`, and `gitops_path` if using Argo CD auto-sync.
-4. **Edit `group_vars/vault.yml`** with generated secrets (`openssl rand -hex 24`), `vault_cloudflare_tunnel_token`, `vault_registry_password`, `vault_gitops_repo_token`, email API key, backup encryption passphrase, R2 keys, Telegram token/chat ID, and Grafana password.
-5. **Encrypt `vault.yml`** and install the required collection:
-   ```bash
-   ansible-vault encrypt group_vars/vault.yml
-   ansible-galaxy collection install community.general
+   ansible-vault encrypt inventories/<env>/group_vars/vault.yml
    ```
 
 ---
 
-## Step 4 — Bootstrap OS, K3s, NGINX Gateway Fabric, Argo CD & App
+## Step 4 — Bootstrap Non-Prod First, Then Prod
 
-Run the full site playbook:
+Always validate upgrades and new configurations on `k3s-nonprod` (`dev` → `uat`) before applying to `k3s-prod`:
 
 ```bash
 cd ansible
-ansible-playbook playbooks/site.yml --ask-vault-pass
+ansible-playbook -i inventories/dev/hosts.ini  playbooks/site.yml --ask-vault-pass
+ansible-playbook -i inventories/uat/hosts.ini  playbooks/site.yml --ask-vault-pass
+ansible-playbook -i inventories/prod/hosts.ini playbooks/site.yml --ask-vault-pass
 ```
 
-This runs 4 idempotent playbooks in order:
-1. `01-base-harden.yml` — timezone, unattended security upgrades, swap off, `overlay`/`br_netfilter` modules, sysctl, UFW (LAN-only SSH/K3s + pod routing, zero public HTTP/HTTPS ports), `fail2ban`.
-2. `02-k3s-cluster.yml` — pinned K3s (`--disable=traefik`, `--flannel-backend=wireguard-native`), Helm 3, Gateway API CRDs + **NGINX Gateway Fabric**, **Argo Rollouts** (Blue/Green), **Argo CD**, and any `[k3s_workers]` nodes.
-3. `03-deploy-app.yml` — namespace, transient ConfigMap/Secrets + registry `imagePullSecret` (deleted from staging disk immediately after apply), PostgreSQL 16, MinIO (`s3:GetObject`-only public policy), ElasticMQ, DB migration Job, Blue/Green `api` + `web` Rollouts, NGINX `Gateway`/`HTTPRoute`s + `CF-Connecting-IP` rate limit, `cloudflared`, HPA, and Argo CD `Application`.
-4. `04-backups-and-monitoring.yml` — nightly AES-256 encrypted Postgres + MinIO backup to R2 (`systemd` timer + Telegram failure alert) and pinned `kube-prometheus-stack` with Alertmanager → Telegram (`Watchdog` silenced).
+`ansible.cfg` intentionally omits a default inventory so every run requires an explicit `-i inventories/<env>/hosts.ini`.
 
 ---
 
-## Step 5 — Verify Cluster Health & Seed Initial Data
+## Step 5 — Verify Health & Seed Initial Data
 
-SSH into the K3s VM and verify workloads:
+SSH into each VM and check cluster resources:
 
 ```bash
-sudo k3s kubectl -n <app>-prod get pods,rollouts,gateway,httproute,hpa
+sudo k3s kubectl -n <app>-<env> get pods,rollouts,gateway,httproute,hpa
 sudo k3s kubectl -n nginx-gateway get pods
 sudo k3s kubectl -n argo-rollouts get pods
 sudo k3s kubectl -n argocd get pods
 ```
 
-Confirm:
-- `https://admin.<domain>/login` prompts for Cloudflare Zero Trust email login and loads the portal.
-- `https://api.<domain>/api/v1/public/...` responds and blocks non-public paths with `404`.
-- `https://media.<domain>/` returns `404` (bucket listing blocked), while valid public object URLs and private presigned URLs load cleanly.
-
-Seed initial departments and superadmin (first deploy only):
+Seed initial departments and superadmin (first deploy per environment):
 
 ```bash
-sudo k3s kubectl -n <app>-prod exec svc/api -- npm run prod:departments
-sudo k3s kubectl -n <app>-prod exec svc/api -- \
+sudo k3s kubectl -n <app>-<env> exec svc/api -- npm run prod:departments
+sudo k3s kubectl -n <app>-<env> exec svc/api -- \
   env EMAIL="admin@yourcompany.com" NAME="Super Admin" npm run prod:superadmin
 ```
 
-Access **Argo CD** or **Grafana** locally over SSH port-forward (kept `ClusterIP`-only, never exposed publicly):
+Access Argo CD or Grafana locally over SSH port-forward (kept `ClusterIP`-only):
 
 ```bash
-# Argo CD initial admin password
 sudo k3s kubectl -n argocd get secret argocd-initial-admin-secret \
   -o jsonpath='{.data.password}' | base64 -d; echo
 
-# Port-forward from your laptop (via SSH tunnel)
 ssh -L 8080:127.0.0.1:8080 ubuntu@192.168.1.50 \
   "sudo k3s kubectl -n argocd port-forward svc/argocd-server 8080:80"
 ```
 
-Test the nightly backup manually once to confirm R2 upload works:
+Verify the environment-scoped nightly backup on `uat` / `prod`:
 
 ```bash
-sudo systemctl start <app>-backup.service
-sudo journalctl -u <app>-backup.service -n 30 --no-pager
+sudo systemctl start <app>-prod-backup.service
+sudo journalctl -u <app>-prod-backup.service -n 30 --no-pager
 ```
 
 ---
 
-## Step 6 — Add External Uptime Monitoring (Power / ISP Outage Alert)
+## Step 6 — External Uptime Monitor (Office Power / ISP Alerts)
 
-Prometheus runs inside your office server, so if office power or internet goes down, it cannot alert you. Configure one external check outside the office:
-
-- **Better Stack / UptimeRobot (free tier):** monitor `https://api.<domain>/api/v1/public/...` (or a public health route) every 3–5 minutes and connect your Ops Telegram group webhook/bot.
-- **Or Cloudflare Worker Cron:** schedule a 5-minute cron trigger in Cloudflare Workers that `fetch()`es your public endpoint and posts to your Telegram bot on non-200 or timeout.
+Configure one external check outside the office (Better Stack free tier or a 5-minute Cloudflare Worker Cron) pinging `https://api.<domain>/api/v1/public/...` and alerting your Ops Telegram group if the Proxmox host loses power or internet.
 
 ---
 
-## Step 7 — Day-2 Operations, Rollback & Disaster Recovery
+## Step 7 — Release Promotion, Blue/Green Cutover & Recovery
 
-### Release a New Version (Blue/Green)
-- **With Argo CD (recommended):** GitHub Actions builds and pushes `sha-<commit>` to `ghcr.io` and updates the image tag in your GitOps repo. Argo CD polls Git outbound, runs the `PreSync` migration Job, and Argo Rollouts brings up 100% Green pods on `api-preview` / `web-preview`, waits `autoPromotionSeconds: 30` (or pauses for manual approval if `blue_green_auto_promote: false`), and cuts 100% of live traffic over atomically while keeping Blue warm for 120s.
-- **Manual Ansible deploy:** update `api_image_tag` / `web_image_tag` in `ansible/group_vars/all.yml` and run:
-  ```bash
-  ansible-playbook playbooks/03-deploy-app.yml --ask-vault-pass
-  ```
+### Build Once, Promote Everywhere
+1. **CI Build:** GitHub Actions builds one immutable image (`sha-<commit>`) and pushes it to `ghcr.io`.
+2. **Dev (`develop`):** Argo CD syncs `<app>-dev` and auto-promotes Blue/Green after 30s health soak.
+3. **UAT (`uat`):** Promote the exact same `sha-<commit>` tag via PR; QA verifies on `uat-admin.<domain>`.
+4. **Prod (`main`):** Merge PR; Argo CD runs the `PreSync` migration Job and Argo Rollouts brings up 100% Green pods on `api-preview` / `web-preview` (paused for manual promotion when `blue_green_auto_promote: false`), then cuts live traffic over atomically while keeping Blue warm for 120s.
+
+Promote a paused Prod rollout (via Argo CD UI or CLI):
+
+```bash
+kubectl argo rollouts promote api -n <app>-prod
+kubectl argo rollouts promote web -n <app>-prod
+```
 
 ### Rollback
-- **Instant Blue/Green rollback (within 120s warm window or anytime via Argo Rollouts / Argo CD):**
-  - Revert the tag commit in Git (Argo CD auto-syncs) or click **Abort / Rollback** in the Argo CD UI.
-  - Or from CLI (with `kubectl-argo-rollouts` plugin):
-    ```bash
-    kubectl argo rollouts undo api -n <app>-prod
-    kubectl argo rollouts undo web -n <app>-prod
-    ```
-- **VM-level rollback (before major OS/K3s upgrades):** take a Proxmox snapshot before patching and roll back from Proxmox VE if needed.
-
-### Restore an Encrypted Off-Site Backup from Cloudflare R2
-
-1. Download the `.tar.gz.enc` archive from R2 (`<bucket>/<env>/...`).
-2. Decrypt and extract with your vault `BACKUP_PASSPHRASE`:
-   ```bash
-   openssl enc -d -aes-256-cbc -pbkdf2 -in <archive>.tar.gz.enc | tar -xzf -
-   ```
-3. Restore PostgreSQL:
-   ```bash
-   sudo k3s kubectl -n <app>-prod exec -i statefulset/postgres -- \
-     pg_restore -U <postgres_user> -d <postgres_db> --clean --if-exists < postgres.dump
-   ```
-4. Restore MinIO buckets (`minio-public/` and `minio-private/`) using `rclone sync` back to `minio-local`.
+- **Instant Blue/Green rollback:** revert the tag commit in Git, click **Abort / Rollback** in Argo CD, or run `kubectl argo rollouts undo api -n <app>-prod`.
+- **Encrypted R2 backup restore:**
+  ```bash
+  openssl enc -d -aes-256-cbc -pbkdf2 -in <archive>.tar.gz.enc | tar -xzf -
+  sudo k3s kubectl -n <app>-prod exec -i statefulset/postgres -- \
+    pg_restore -U <postgres_user> -d <postgres_db> --clean --if-exists < postgres.dump
+  ```
+- **VM-level rollback:** snapshot the Proxmox VM before OS/K3s upgrades and roll back in Proxmox VE if needed.
 
 ---
 
-## Step 8 — Phase 2: Scaling to a 3-Node HA Data Center
+## Step 8 — Phase 2: Scaling Prod to a 3-Node HA Data Center
 
-When you add physical Server 2 and Server 3:
-
-1. Create an Ubuntu 24.04 VM on each new Proxmox server with a static LAN IP and SSH key.
-2. Add the new node IPs under `[k3s_workers]` in `ansible/inventory/hosts.ini` and trust their host keys via `ssh-keyscan`.
-3. Re-run `ansible-playbook playbooks/site.yml --ask-vault-pass`.
-   - Playbook `01` hardens the new nodes and opens LAN-only WireGuard/K3s ports.
-   - Playbook `02` automatically joins them to the K3s cluster over encrypted Flannel WireGuard.
-   - Stateless `web`, `api`, and `cloudflared` pods automatically schedule across nodes and scale via HPA.
-4. For stateful high availability in Phase 2, migrate single-node `local-path` PVCs to **CloudNativePG** (`instances: 3` with continuous WAL archiving to R2) and distributed MinIO or direct Cloudflare R2 storage.
+1. Create Ubuntu 24.04 VMs on physical Server 2 and Server 3 with static LAN IPs.
+2. Add them under `[k3s_workers]` in `ansible/inventories/prod/hosts.ini` and trust their SSH keys with `ssh-keyscan`.
+3. Re-run `ansible-playbook -i inventories/prod/hosts.ini playbooks/site.yml --ask-vault-pass`.
+4. Migrate stateful storage from `local-path` to **CloudNativePG** (`instances: 3` + continuous WAL → R2) and distributed MinIO or direct Cloudflare R2.

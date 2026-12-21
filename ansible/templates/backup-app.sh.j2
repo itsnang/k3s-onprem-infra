@@ -3,11 +3,13 @@ set -euo pipefail
 umask 077
 
 APP_NAME="{{ app_name }}"
-NAMESPACE="{{ k8s_namespace }}"
 ENV_NAME="{{ env }}"
-BACKUP_DIR="/var/backups/${APP_NAME}"
+BACKUP_SLUG="${APP_NAME}-${ENV_NAME}"
+NAMESPACE="{{ k8s_namespace }}"
+BACKUP_DIR="/var/backups/${BACKUP_SLUG}"
+RCLONE_CONF="/root/.config/rclone/rclone-${BACKUP_SLUG}.conf"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-ARCHIVE="${BACKUP_DIR}/${APP_NAME}-${ENV_NAME}-${STAMP}.tar.gz.enc"
+ARCHIVE="${BACKUP_DIR}/${BACKUP_SLUG}-${STAMP}.tar.gz.enc"
 R2_BUCKET="{{ r2_bucket }}"
 WORK=""
 
@@ -36,7 +38,7 @@ trap cleanup EXIT
 trap on_error ERR
 
 set -a
-source "/etc/${APP_NAME}-backup.env"
+source "/etc/${BACKUP_SLUG}-backup.env"
 set +a
 
 mkdir -p "${BACKUP_DIR}"
@@ -46,14 +48,14 @@ k3s kubectl -n "${NAMESPACE}" exec statefulset/postgres -- \
   pg_dump -U "{{ postgres_user }}" -d "{{ postgres_db }}" -Fc > "${WORK}/postgres.dump"
 
 MINIO_IP="$(k3s kubectl -n "${NAMESPACE}" get svc minio -o jsonpath='{.spec.clusterIP}')"
-rclone sync "minio-local:${APP_NAME}-public"  "${WORK}/minio-public"  --s3-endpoint "http://${MINIO_IP}:9000" --quiet
-rclone sync "minio-local:${APP_NAME}-private" "${WORK}/minio-private" --s3-endpoint "http://${MINIO_IP}:9000" --quiet
+rclone --config "${RCLONE_CONF}" sync "minio-local:${APP_NAME}-public"  "${WORK}/minio-public"  --s3-endpoint "http://${MINIO_IP}:9000" --quiet
+rclone --config "${RCLONE_CONF}" sync "minio-local:${APP_NAME}-private" "${WORK}/minio-private" --s3-endpoint "http://${MINIO_IP}:9000" --quiet
 
 tar -C "${WORK}" -czf - . \
   | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "${ARCHIVE}"
 
-rclone copyto "${ARCHIVE}" "r2:${R2_BUCKET}/${ENV_NAME}/$(basename "${ARCHIVE}")" --quiet
-rclone delete "r2:${R2_BUCKET}/${ENV_NAME}" --min-age 30d --quiet
+rclone --config "${RCLONE_CONF}" copyto "${ARCHIVE}" "r2:${R2_BUCKET}/${ENV_NAME}/$(basename "${ARCHIVE}")" --quiet
+rclone --config "${RCLONE_CONF}" delete "r2:${R2_BUCKET}/${ENV_NAME}" --min-age 30d --quiet
 find "${BACKUP_DIR}" -name "*.tar.gz.enc" -mtime +7 -delete
 
 echo "Backup succeeded: $(basename "${ARCHIVE}")"

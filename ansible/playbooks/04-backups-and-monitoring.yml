@@ -2,10 +2,12 @@
 - name: Configure encrypted R2 backups and Prometheus monitoring
   hosts: k3s_server
   become: true
+  vars:
+    backup_slug: "{{ app_name }}-{{ env }}"
   tasks:
     - name: Write backup environment file
       ansible.builtin.copy:
-        dest: "/etc/{{ app_name }}-backup.env"
+        dest: "/etc/{{ backup_slug }}-backup.env"
         owner: root
         group: root
         mode: "0600"
@@ -25,9 +27,9 @@
         mode: "0700"
       when: enable_offsite_backups | bool
 
-    - name: Configure rclone remotes
+    - name: Configure environment-scoped rclone remotes
       ansible.builtin.copy:
-        dest: /root/.config/rclone/rclone.conf
+        dest: "/root/.config/rclone/rclone-{{ backup_slug }}.conf"
         owner: root
         group: root
         mode: "0600"
@@ -54,7 +56,7 @@
     - name: Install backup script
       ansible.builtin.template:
         src: ../templates/backup-app.sh.j2
-        dest: "/usr/local/bin/{{ app_name }}-backup.sh"
+        dest: "/usr/local/bin/{{ backup_slug }}-backup.sh"
         owner: root
         group: root
         mode: "0750"
@@ -66,19 +68,19 @@
         mode: "0644"
         content: "{{ item.content }}"
       loop:
-        - name: "{{ app_name }}-backup.service"
+        - name: "{{ backup_slug }}-backup.service"
           content: |
             [Unit]
-            Description={{ app_name }} nightly encrypted K3s backup
+            Description={{ backup_slug }} nightly encrypted K3s backup
             After=k3s.service
 
             [Service]
             Type=oneshot
-            ExecStart=/usr/local/bin/{{ app_name }}-backup.sh
-        - name: "{{ app_name }}-backup.timer"
+            ExecStart=/usr/local/bin/{{ backup_slug }}-backup.sh
+        - name: "{{ backup_slug }}-backup.timer"
           content: |
             [Unit]
-            Description=Run {{ app_name }} encrypted backup nightly
+            Description=Run {{ backup_slug }} encrypted backup nightly
 
             [Timer]
             OnCalendar={{ backup_schedule }}
@@ -90,7 +92,7 @@
 
     - name: Enable backup timer
       ansible.builtin.systemd:
-        name: "{{ app_name }}-backup.timer"
+        name: "{{ backup_slug }}-backup.timer"
         daemon_reload: true
         enabled: true
         state: started

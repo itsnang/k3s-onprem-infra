@@ -1,11 +1,11 @@
-# Copy to group_vars/vault.yml and encrypt with `ansible-vault encrypt group_vars/vault.yml`.
+# Encrypt with: ansible-vault encrypt inventories/dev/group_vars/vault.yml
 
 vault_postgres_password: "CHANGE_ME"
 vault_api_key: "CHANGE_ME"
 vault_jwt_access_secret: "CHANGE_ME"
 vault_jwt_refresh_secret: "CHANGE_ME"
 
-vault_minio_root_user: "minio_admin"
+vault_minio_root_user: "minio_dev"
 vault_minio_root_password: "CHANGE_ME"
 
 vault_cloudflare_tunnel_token: "CHANGE_ME"
@@ -17,11 +17,11 @@ vault_mail_resend_api_key: ""
 vault_aws_ses_access_key_id: ""
 vault_aws_ses_secret_access_key: ""
 
-vault_backup_encryption_passphrase: "CHANGE_ME"
+vault_backup_encryption_passphrase: ""
 vault_r2_access_key_id: ""
 vault_r2_secret_access_key: ""
 
 vault_telegram_bot_token: ""
 vault_telegram_chat_id: ""
 
-vault_grafana_admin_password: "CHANGE_ME"
+vault_grafana_admin_password: ""

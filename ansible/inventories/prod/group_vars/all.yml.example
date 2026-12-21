@@ -1,0 +1,55 @@
+app_name: "app"
+env: "prod"
+k8s_namespace: "{{ app_name }}-{{ env }}"
+timezone: "Asia/Phnom_Penh"
+
+domain: "example.com"
+admin_subdomain: "admin"
+api_subdomain: "api"
+media_subdomain: "media"
+
+lan_cidr: "192.168.0.0/16"
+
+k3s_version: "v1.31.6+k3s1"
+k8s_storage_class: "local-path"
+ngf_version: "2.9.2"
+
+enable_argocd: true
+argocd_chart_version: "10.20.12"
+argo_rollouts_chart_version: "2.44.1"
+blue_green_auto_promote: false
+gitops_repo_url: ""
+gitops_target_revision: "main"
+gitops_path: "k8s/overlays/prod"
+
+api_image_repo: "ghcr.io/org/api"
+api_image_tag: "sha-CHANGE_ME"
+web_image_repo: "ghcr.io/org/web"
+web_image_tag: "sha-CHANGE_ME"
+
+registry_pull_secret: "ghcr-creds"
+registry_server: "ghcr.io"
+registry_username: "CHANGE_ME"
+
+api_replicas: 2
+api_max_replicas: 6
+web_replicas: 2
+web_max_replicas: 6
+
+postgres_user: "app"
+postgres_db: "app"
+postgres_storage_size: "20Gi"
+minio_storage_size: "50Gi"
+
+mail_from: "noreply@example.com"
+mail_from_name: "Admin"
+mail_ses_region: ""
+
+enable_offsite_backups: true
+backup_schedule: "*-*-* 02:00:00"
+r2_endpoint: "https://ACCOUNT_ID.r2.cloudflarestorage.com"
+r2_bucket: "{{ app_name }}-{{ env }}-backups"
+
+enable_monitoring: true
+monitoring_namespace: "monitoring"
+prometheus_chart_version: "70.4.2"
