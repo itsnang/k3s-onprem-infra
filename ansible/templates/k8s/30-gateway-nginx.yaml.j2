@@ -1,3 +1,14 @@
+{% macro security_headers() %}
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: DENY
+              - name: X-Content-Type-Options
+                value: nosniff
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+{% endmacro %}
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -43,15 +54,7 @@ spec:
             type: PathPrefix
             value: /
       filters:
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Frame-Options
-                value: DENY
-              - name: X-Content-Type-Options
-                value: nosniff
-              - name: Referrer-Policy
-                value: strict-origin-when-cross-origin
+{{ security_headers() }}
       backendRefs:
         - name: web
           port: 3000
@@ -77,15 +80,7 @@ spec:
             group: gateway.nginx.org
             kind: SnippetsFilter
             name: public-api-ratelimit
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Frame-Options
-                value: DENY
-              - name: X-Content-Type-Options
-                value: nosniff
-              - name: Referrer-Policy
-                value: strict-origin-when-cross-origin
+{{ security_headers() }}
       backendRefs:
         - name: api
           port: 3000
@@ -109,15 +104,7 @@ spec:
             type: PathPrefix
             value: "/{{ app_name }}-private/"
       filters:
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Frame-Options
-                value: DENY
-              - name: X-Content-Type-Options
-                value: nosniff
-              - name: Referrer-Policy
-                value: strict-origin-when-cross-origin
+{{ security_headers() }}
       backendRefs:
         - name: minio
           port: 9000

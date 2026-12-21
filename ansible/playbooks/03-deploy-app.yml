@@ -2,156 +2,81 @@
 - name: Deploy application stack to K3s
   hosts: k3s_server
   become: true
-  vars:
-    manifest_dir: "/opt/k3s-deploy/{{ app_name }}-{{ env }}"
   tasks:
-    - name: Compute migration Job name
+    - name: Compute migration Job name and config/secret checksum
       ansible.builtin.set_fact:
         migrate_job_name: "{{ ('migrate-' ~ (api_image_tag | regex_replace('[^a-zA-Z0-9-]', '-') | lower))[:63] | regex_replace('-+$', '') }}"
+        config_secrets_sha256: "{{ lookup('template', '../templates/k8s/01-config-secrets.yaml.j2') | hash('sha256') }}"
+      no_log: true
 
-    - name: Create manifest staging directory
-      ansible.builtin.file:
-        path: "{{ manifest_dir }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
-
-    - name: Render namespace manifest
-      ansible.builtin.template:
-        src: "../templates/k8s/00-namespace.yaml.j2"
-        dest: "{{ manifest_dir }}/00-namespace.yaml"
-        owner: root
-        group: root
-        mode: "0600"
-
-    - name: Apply namespace
-      ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/00-namespace.yaml"
+    - name: Apply namespace, ConfigMap, and Secrets via stdin
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: "{{ lookup('template', '../templates/k8s/' ~ item ~ '.j2') }}"
+      loop:
+        - 00-namespace.yaml
+        - 01-config-secrets.yaml
+      no_log: true
       changed_when: true
 
-    - name: Apply ConfigMap and Secrets
-      block:
-        - name: Render ConfigMap and Secrets
-          ansible.builtin.template:
-            src: "../templates/k8s/01-config-secrets.yaml.j2"
-            dest: "{{ manifest_dir }}/01-config-secrets.yaml"
-            owner: root
-            group: root
-            mode: "0600"
-          no_log: true
-
-        - name: Checksum ConfigMap and Secrets
-          ansible.builtin.stat:
-            path: "{{ manifest_dir }}/01-config-secrets.yaml"
-            get_checksum: true
-            checksum_algorithm: sha256
-          register: config_secrets_stat
-          no_log: true
-
-        - name: Store checksum fact
-          ansible.builtin.set_fact:
-            config_secrets_sha256: "{{ config_secrets_stat.stat.checksum }}"
-          no_log: true
-
-        - name: Apply ConfigMap and Secrets
-          ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/01-config-secrets.yaml"
-          changed_when: true
-      always:
-        - name: Delete rendered ConfigMap and Secrets file
-          ansible.builtin.file:
-            path: "{{ manifest_dir }}/01-config-secrets.yaml"
-            state: absent
-
-    - name: Configure registry imagePullSecret
+    - name: Apply private container registry imagePullSecret via stdin
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ registry_pull_secret }}"
+            namespace: "{{ k8s_namespace }}"
+          type: kubernetes.io/dockerconfigjson
+          data:
+            .dockerconfigjson: "{{ {'auths': {registry_server: {'username': registry_username, 'password': vault_registry_password, 'auth': ((registry_username ~ ':' ~ vault_registry_password) | b64encode)}}} | to_json | b64encode }}"
+      no_log: true
+      changed_when: true
       when:
         - registry_pull_secret | default('') != ''
         - vault_registry_password | default('') != ''
-      block:
-        - name: Write temporary Docker config
-          ansible.builtin.copy:
-            dest: "{{ manifest_dir }}/.dockerconfig.json"
-            owner: root
-            group: root
-            mode: "0600"
-            content: "{{ {'auths': {registry_server: {'username': registry_username, 'password': vault_registry_password, 'auth': ((registry_username ~ ':' ~ vault_registry_password) | b64encode)}}} | to_json }}"
-          no_log: true
-
-        - name: Apply imagePullSecret
-          ansible.builtin.shell: |
-            set -euo pipefail
-            k3s kubectl create secret generic "{{ registry_pull_secret }}" \
-              --namespace "{{ k8s_namespace }}" \
-              --type=kubernetes.io/dockerconfigjson \
-              --from-file=.dockerconfigjson="{{ manifest_dir }}/.dockerconfig.json" \
-              --dry-run=client -o yaml | k3s kubectl apply -f -
-          args:
-            executable: /bin/bash
-          no_log: true
-      always:
-        - name: Delete temporary Docker config
-          ansible.builtin.file:
-            path: "{{ manifest_dir }}/.dockerconfig.json"
-            state: absent
-
-    - name: Render workload manifests
-      ansible.builtin.template:
-        src: "../templates/k8s/{{ item }}.j2"
-        dest: "{{ manifest_dir }}/{{ item }}"
-        owner: root
-        group: root
-        mode: "0600"
-      loop:
-        - 10-postgres.yaml
-        - 11-minio.yaml
-        - 12-elasticmq.yaml
-        - 20-migrate-job.yaml
-        - 20-api.yaml
-        - 21-web.yaml
-        - 30-gateway-nginx.yaml
-        - 31-cloudflared.yaml
-        - 40-hpa.yaml
 
     - name: Reset MinIO bucket-init Job
       ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} delete job minio-init-buckets --ignore-not-found"
       changed_when: false
 
-    - name: Apply stateful data services
-      ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/{{ item }}"
+    - name: Apply stateful data services (Postgres, MinIO, ElasticMQ)
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: "{{ lookup('template', '../templates/k8s/' ~ item ~ '.j2') }}"
       loop:
         - 10-postgres.yaml
         - 11-minio.yaml
         - 12-elasticmq.yaml
       changed_when: true
 
-    - name: Wait for Postgres and MinIO StatefulSets
-      ansible.builtin.command: >
-        k3s kubectl -n {{ k8s_namespace }} rollout status statefulset/{{ item }} --timeout=180s
-      loop:
-        - postgres
-        - minio
-      changed_when: false
-
-    - name: Wait for ElasticMQ and MinIO bucket-init Job
+    - name: Wait for Postgres, MinIO, ElasticMQ, and bucket init
       ansible.builtin.shell: |
         set -euo pipefail
+        k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/postgres --timeout=180s
+        k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/minio --timeout=180s
         k3s kubectl -n "{{ k8s_namespace }}" rollout status deployment/elasticmq --timeout=180s
         k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete job/minio-init-buckets --timeout=120s
       args:
         executable: /bin/bash
       changed_when: false
 
-    - name: Run database migrations
+    - name: Run database migration Job
       ansible.builtin.shell: |
         set -euo pipefail
         k3s kubectl -n "{{ k8s_namespace }}" delete job "{{ migrate_job_name }}" --ignore-not-found
-        k3s kubectl apply -f "{{ manifest_dir }}/20-migrate-job.yaml"
+        k3s kubectl apply -f -
         k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete "job/{{ migrate_job_name }}" --timeout=180s
       args:
         executable: /bin/bash
+        stdin: "{{ lookup('template', '../templates/k8s/20-migrate-job.yaml.j2') }}"
       when: (skip_migrate | default(false) | bool) == false
 
-    - name: Apply API, Web, Gateway routes, cloudflared, and HPA
-      ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/{{ item }}"
+    - name: Apply API/Web Blue/Green Rollouts, Gateway routes, cloudflared, and HPA
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: "{{ lookup('template', '../templates/k8s/' ~ item ~ '.j2') }}"
       loop:
         - 20-api.yaml
         - 21-web.yaml
@@ -160,92 +85,57 @@
         - 40-hpa.yaml
       changed_when: true
 
-    - name: Wait for cloudflared deployment
-      ansible.builtin.command: >
-        k3s kubectl -n {{ k8s_namespace }} rollout status deployment/cloudflared --timeout=180s
-      changed_when: false
-
-    - name: Wait for API and Web Blue/Green Rollouts
+    - name: Wait for cloudflared and API/Web Blue/Green Rollouts
       ansible.builtin.shell: |
         set -euo pipefail
+        k3s kubectl -n "{{ k8s_namespace }}" rollout status deployment/cloudflared --timeout=180s
         for r in api web; do
           for _ in $(seq 1 48); do
             phase="$(k3s kubectl -n "{{ k8s_namespace }}" get rollout "$r" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-            if [ "$phase" = "Healthy" ] || [ "$phase" = "Paused" ]; then
-              echo "rollout/$r phase=$phase"
-              break
-            fi
-            if [ "$phase" = "Degraded" ]; then
-              echo "rollout/$r is Degraded" >&2
-              exit 1
-            fi
+            [ "$phase" = "Healthy" ] || [ "$phase" = "Paused" ] && break
+            [ "$phase" = "Degraded" ] && { echo "rollout/$r Degraded" >&2; exit 1; }
             sleep 5
           done
-          phase="$(k3s kubectl -n "{{ k8s_namespace }}" get rollout "$r" -o jsonpath='{.status.phase}')"
-          if [ "$phase" != "Healthy" ] && [ "$phase" != "Paused" ]; then
-            echo "Timed out waiting for rollout/$r (last phase: $phase)" >&2
-            exit 1
-          fi
+          [ "$phase" = "Healthy" ] || [ "$phase" = "Paused" ] || { echo "rollout/$r timed out ($phase)" >&2; exit 1; }
         done
       args:
         executable: /bin/bash
       changed_when: false
 
-    - name: Register Argo CD private GitOps repository credentials
+    - name: Register Argo CD private GitOps repo credentials via stdin
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ app_name }}-{{ env }}-repo"
+            namespace: argocd
+            labels:
+              argocd.argoproj.io/secret-type: repository
+          type: Opaque
+          stringData:
+            type: git
+            url: "{{ gitops_repo_url }}"
+            username: git
+            password: "{{ vault_gitops_repo_token }}"
+      no_log: true
+      changed_when: true
       when:
         - enable_argocd | default(false) | bool
         - gitops_repo_url | default('') != ''
         - vault_gitops_repo_token | default('') != ''
-      block:
-        - name: Write temporary Argo CD repo secret manifest
-          ansible.builtin.copy:
-            dest: "{{ manifest_dir }}/.argocd-repo-secret.yaml"
-            owner: root
-            group: root
-            mode: "0600"
-            content: |
-              apiVersion: v1
-              kind: Secret
-              metadata:
-                name: "{{ app_name }}-{{ env }}-repo"
-                namespace: argocd
-                labels:
-                  argocd.argoproj.io/secret-type: repository
-              type: Opaque
-              stringData:
-                type: git
-                url: "{{ gitops_repo_url }}"
-                username: git
-                password: "{{ vault_gitops_repo_token }}"
-          no_log: true
 
-        - name: Apply Argo CD repo secret
-          ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/.argocd-repo-secret.yaml"
-          changed_when: true
-      always:
-        - name: Delete temporary Argo CD repo secret file
-          ansible.builtin.file:
-            path: "{{ manifest_dir }}/.argocd-repo-secret.yaml"
-            state: absent
-
-    - name: Apply Argo CD Application manifest
+    - name: Apply Argo CD Application
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: "{{ lookup('template', '../templates/k8s/50-argocd-app.yaml.j2') }}"
+      changed_when: true
       when:
         - enable_argocd | default(false) | bool
         - gitops_repo_url | default('') != ''
-      block:
-        - name: Render Argo CD Application manifest
-          ansible.builtin.template:
-            src: "../templates/k8s/50-argocd-app.yaml.j2"
-            dest: "{{ manifest_dir }}/50-argocd-app.yaml"
-            owner: root
-            group: root
-            mode: "0600"
 
-        - name: Apply Argo CD Application
-          ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/50-argocd-app.yaml"
-          changed_when: true
-
-    - name: Get cluster workload status
+    - name: Show cluster workload status
       ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,rollouts,gateway,httproute,hpa"
       register: k3s_summary
       changed_when: false

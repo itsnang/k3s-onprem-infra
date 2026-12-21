@@ -1,7 +1,9 @@
 ---
-- name: Install K3s control plane and NGINX Gateway Fabric
+- name: Install K3s control plane, NGINX Gateway Fabric, Argo Rollouts, and Argo CD
   hosts: k3s_server
   become: true
+  vars_files:
+    - ../versions.yml
   tasks:
     - name: Check for existing K3s binary
       ansible.builtin.stat:
@@ -42,27 +44,11 @@
     - name: Install Helm 3
       ansible.builtin.shell: |
         if ! command -v helm >/dev/null 2>&1; then
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION="v3.17.2" bash
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION="{{ helm_version }}" bash
         fi
       args:
         executable: /bin/bash
       changed_when: false
-
-    - name: Ensure staging directory exists for Gateway values
-      ansible.builtin.file:
-        path: /opt/k3s-deploy
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
-
-    - name: Render NGINX Gateway Fabric Helm values
-      ansible.builtin.template:
-        src: ../templates/ngf-values.yaml.j2
-        dest: /opt/k3s-deploy/ngf-values.yaml
-        owner: root
-        group: root
-        mode: "0600"
 
     - name: Install Gateway API CRDs and NGINX Gateway Fabric
       ansible.builtin.shell: |
@@ -74,12 +60,13 @@
           --version "{{ ngf_version }}" \
           --namespace nginx-gateway \
           --create-namespace \
-          --values /opt/k3s-deploy/ngf-values.yaml \
+          --values - \
           --wait --timeout 5m
       args:
         executable: /bin/bash
+        stdin: "{{ lookup('template', '../templates/ngf-values.yaml.j2') }}"
 
-    - name: Install Argo Rollouts controller (Blue/Green deployments)
+    - name: Install Argo Rollouts controller (Blue/Green)
       ansible.builtin.shell: |
         set -euo pipefail
         export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -93,16 +80,7 @@
       args:
         executable: /bin/bash
 
-    - name: Render Argo CD Helm values
-      ansible.builtin.template:
-        src: ../templates/argocd-values.yaml.j2
-        dest: /opt/k3s-deploy/argocd-values.yaml
-        owner: root
-        group: root
-        mode: "0600"
-      when: enable_argocd | default(false) | bool
-
-    - name: Install Argo CD for GitOps pull deployments
+    - name: Install Argo CD (GitOps pull)
       ansible.builtin.shell: |
         set -euo pipefail
         export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -110,15 +88,18 @@
           --version "{{ argocd_chart_version }}" \
           --namespace argocd \
           --create-namespace \
-          --values /opt/k3s-deploy/argocd-values.yaml \
+          --values - \
           --wait --timeout 5m
       args:
         executable: /bin/bash
+        stdin: "{{ lookup('template', '../templates/argocd-values.yaml.j2') }}"
       when: enable_argocd | default(false) | bool
 
 - name: Join K3s worker nodes
   hosts: k3s_workers
   become: true
+  vars_files:
+    - ../versions.yml
   tasks:
     - name: Check for existing K3s agent
       ansible.builtin.stat:

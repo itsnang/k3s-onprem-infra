@@ -2,6 +2,8 @@
 - name: Configure encrypted R2 backups and Prometheus monitoring
   hosts: k3s_server
   become: true
+  vars_files:
+    - ../versions.yml
   vars:
     backup_slug: "{{ app_name }}-{{ env }}"
   tasks:
@@ -98,42 +100,20 @@
         state: started
       when: enable_offsite_backups | bool
 
-    - name: Install or upgrade kube-prometheus-stack
+    - name: Install or upgrade kube-prometheus-stack via stdin
+      ansible.builtin.shell: |
+        set -euo pipefail
+        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+        helm repo update prometheus-community
+        helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+          --version "{{ prometheus_chart_version }}" \
+          --namespace "{{ monitoring_namespace }}" \
+          --create-namespace \
+          --values - \
+          --wait --timeout 10m
+      args:
+        executable: /bin/bash
+        stdin: "{{ lookup('template', '../templates/prometheus-values.yaml.j2') }}"
+      no_log: true
       when: enable_monitoring | bool
-      block:
-        - name: Ensure staging directory exists
-          ansible.builtin.file:
-            path: /opt/k3s-deploy
-            state: directory
-            owner: root
-            group: root
-            mode: "0700"
-
-        - name: Render Helm values
-          ansible.builtin.template:
-            src: ../templates/prometheus-values.yaml.j2
-            dest: /opt/k3s-deploy/prometheus-values.yaml
-            owner: root
-            group: root
-            mode: "0600"
-          no_log: true
-
-        - name: Upgrade kube-prometheus-stack release
-          ansible.builtin.shell: |
-            set -euo pipefail
-            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-            helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
-            helm repo update
-            helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-              --version "{{ prometheus_chart_version }}" \
-              --namespace "{{ monitoring_namespace }}" \
-              --create-namespace \
-              --values /opt/k3s-deploy/prometheus-values.yaml \
-              --wait --timeout 10m
-          args:
-            executable: /bin/bash
-      always:
-        - name: Delete transient Helm values file
-          ansible.builtin.file:
-            path: /opt/k3s-deploy/prometheus-values.yaml
-            state: absent

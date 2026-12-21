@@ -1,11 +1,12 @@
-# Encrypt with: ansible-vault encrypt inventories/dev/group_vars/vault.yml
+# Copy to inventories/<env>/group_vars/vault.yml and encrypt with a per-env password:
+#   ansible-vault encrypt inventories/<env>/group_vars/vault.yml
 
 vault_postgres_password: "CHANGE_ME"
 vault_api_key: "CHANGE_ME"
 vault_jwt_access_secret: "CHANGE_ME"
 vault_jwt_refresh_secret: "CHANGE_ME"
 
-vault_minio_root_user: "minio_dev"
+vault_minio_root_user: "minio_admin"
 vault_minio_root_password: "CHANGE_ME"
 
 vault_cloudflare_tunnel_token: "CHANGE_ME"

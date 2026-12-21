@@ -81,7 +81,7 @@ cd ansible
 for env in dev uat prod; do
   cp inventories/$env/hosts.ini.example inventories/$env/hosts.ini
   cp inventories/$env/group_vars/all.yml.example inventories/$env/group_vars/all.yml
-  cp inventories/$env/group_vars/vault.yml.example inventories/$env/group_vars/vault.yml
+  cp vault.yml.example inventories/$env/group_vars/vault.yml
 done
 
 # Trust both VM SSH host keys once (host_key_checking stays enabled):

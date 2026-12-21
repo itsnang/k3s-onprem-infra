@@ -7,7 +7,8 @@ For the full Proxmox 2-VM (`k3s-nonprod` + `k3s-prod`), Cloudflare, Ansible, Arg
 ## Layout
 
 - `terraform/` — Cloudflare Named Tunnel, DNS CNAMEs, Access policy, and R2 backup bucket, parameterized via `terraform/env/{dev,uat,prod}.tfvars.example`.
-- `ansible/inventories/{dev,uat,prod}/` — Per-environment `hosts.ini`, `group_vars/all.yml`, and separately encrypted `group_vars/vault.yml`.
+- `ansible/versions.yml` — Pinned K3s, Helm, NGINX Gateway Fabric, Argo Rollouts, Argo CD, and Prometheus versions.
+- `ansible/inventories/{dev,uat,prod}/` — Per-environment `hosts.ini` and `group_vars/all.yml` (copy `ansible/vault.yml.example` per env).
 - `ansible/playbooks/01-base-harden.yml` — OS updates, swap off, kernel modules/sysctl, UFW (LAN-only), fail2ban.
 - `ansible/playbooks/02-k3s-cluster.yml` — K3s server (`--disable=traefik`, `wireguard-native` Flannel), Helm, NGINX Gateway Fabric (`Gateway API`), Argo Rollouts (Blue/Green), Argo CD, worker join.
 - `ansible/playbooks/03-deploy-app.yml` — Stateful data services, DB migration job (`PreSync` hook), Blue/Green API/Web Rollouts, Gateway/HTTPRoutes, `cloudflared`, HPA, Argo CD Application.
@@ -39,7 +40,7 @@ For shared/production remote state, uncomment `backend "s3"` in `terraform/versi
 cd ansible
 cp inventories/<env>/hosts.ini.example inventories/<env>/hosts.ini
 cp inventories/<env>/group_vars/all.yml.example inventories/<env>/group_vars/all.yml
-cp inventories/<env>/group_vars/vault.yml.example inventories/<env>/group_vars/vault.yml
+cp vault.yml.example inventories/<env>/group_vars/vault.yml
 
 ssh-keyscan -H <server-lan-ip> >> ~/.ssh/known_hosts
 ansible-vault encrypt inventories/<env>/group_vars/vault.yml
