@@ -2,6 +2,8 @@
 
 Terraform and Ansible configuration for running a Next.js + NestJS + PostgreSQL + MinIO + ElasticMQ stack on Ubuntu 24.04 LTS with K3s, Cloudflare Tunnel, NGINX Gateway Fabric, Argo CD GitOps pull deploys, encrypted R2 backups, and Prometheus/Grafana/Telegram alerting.
 
+For the full Proxmox VM, Cloudflare, Ansible, Argo CD, backup/restore, and Phase 2 scaling runbook, see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
+
 ## Layout
 
 - `terraform/` — Cloudflare Named Tunnel, DNS CNAMEs, Access policy, and R2 backup bucket.
