@@ -43,10 +43,10 @@ variable "media_subdomain" {
   default     = "media"
 }
 
-variable "traefik_service_url" {
-  description = "In-cluster Traefik HTTP service URL"
+variable "gateway_service_url" {
+  description = "In-cluster NGINX Gateway HTTP service URL (defaults to app-gateway-nginx in <project>-<env>)"
   type        = string
-  default     = "http://traefik.kube-system.svc.cluster.local:80"
+  default     = ""
 }
 
 variable "enable_zero_trust_access" {

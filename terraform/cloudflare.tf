@@ -1,9 +1,10 @@
 locals {
-  name_prefix  = "${var.project}-${var.env}"
-  admin_fqdn   = "${var.admin_subdomain}.${var.domain}"
-  api_fqdn     = "${var.api_subdomain}.${var.domain}"
-  media_fqdn   = "${var.media_subdomain}.${var.domain}"
-  email_domain = var.allowed_email_domain != "" ? var.allowed_email_domain : var.domain
+  name_prefix         = "${var.project}-${var.env}"
+  admin_fqdn          = "${var.admin_subdomain}.${var.domain}"
+  api_fqdn            = "${var.api_subdomain}.${var.domain}"
+  media_fqdn          = "${var.media_subdomain}.${var.domain}"
+  email_domain        = var.allowed_email_domain != "" ? var.allowed_email_domain : var.domain
+  gateway_service_url = var.gateway_service_url != "" ? var.gateway_service_url : "http://app-gateway-nginx.${local.name_prefix}.svc.cluster.local:80"
 
   tunnel_hostnames = {
     admin = local.admin_fqdn
@@ -30,19 +31,19 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "k3s" {
   config {
     ingress_rule {
       hostname = local.admin_fqdn
-      service  = var.traefik_service_url
+      service  = local.gateway_service_url
     }
 
     ingress_rule {
       hostname = local.api_fqdn
       path     = "^/api/v1/public(/.*)?$"
-      service  = var.traefik_service_url
+      service  = local.gateway_service_url
     }
 
     ingress_rule {
       hostname = local.media_fqdn
       path     = "^/${var.project}-(public|private)/.+$"
-      service  = var.traefik_service_url
+      service  = local.gateway_service_url
     }
 
     ingress_rule {

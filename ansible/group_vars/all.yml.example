@@ -12,6 +12,7 @@ lan_cidr: "192.168.0.0/16"
 
 k3s_version: "v1.31.6+k3s1"
 k8s_storage_class: "local-path"
+ngf_version: "2.9.2"
 
 api_image_repo: "ghcr.io/org/api"
 api_image_tag: "sha-CHANGE_ME"

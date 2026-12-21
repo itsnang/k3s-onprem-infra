@@ -1,5 +1,5 @@
 ---
-- name: Install K3s control plane
+- name: Install K3s control plane and NGINX Gateway Fabric
   hosts: k3s_server
   become: true
   tasks:
@@ -8,37 +8,10 @@
         path: /usr/local/bin/k3s
       register: k3s_bin
 
-    - name: Ensure K3s server manifests directory exists
-      ansible.builtin.file:
-        path: /var/lib/rancher/k3s/server/manifests
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-
-    - name: Configure Traefik trusted forwarded-header CIDRs
-      ansible.builtin.copy:
-        dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
-        owner: root
-        group: root
-        mode: "0644"
-        content: |
-          apiVersion: helm.cattle.io/v1
-          kind: HelmChartConfig
-          metadata:
-            name: traefik
-            namespace: kube-system
-          spec:
-            valuesContent: |-
-              ports:
-                web:
-                  forwardedHeaders:
-                    trustedIPs:
-                      - "10.42.0.0/16"
-
-    - name: Install K3s server
+    - name: Install K3s server without Traefik
       ansible.builtin.shell: |
         curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server \
+          --disable=traefik \
           --flannel-backend=wireguard-native \
           --write-kubeconfig-mode 640 \
           --tls-san "{{ ansible_host }}"
@@ -74,6 +47,37 @@
       args:
         executable: /bin/bash
       changed_when: false
+
+    - name: Ensure staging directory exists for Gateway values
+      ansible.builtin.file:
+        path: /opt/k3s-deploy
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Render NGINX Gateway Fabric Helm values
+      ansible.builtin.template:
+        src: ../templates/ngf-values.yaml.j2
+        dest: /opt/k3s-deploy/ngf-values.yaml
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Install Gateway API CRDs and NGINX Gateway Fabric
+      ansible.builtin.shell: |
+        set -euo pipefail
+        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+        k3s kubectl kustomize "https://github.com/nginx/nginx-gateway-fabric/config/crd/gateway-api/standard?ref=v{{ ngf_version }}" \
+          | k3s kubectl apply -f -
+        helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric \
+          --version "{{ ngf_version }}" \
+          --namespace nginx-gateway \
+          --create-namespace \
+          --values /opt/k3s-deploy/ngf-values.yaml \
+          --wait --timeout 5m
+      args:
+        executable: /bin/bash
 
 - name: Join K3s worker nodes
   hosts: k3s_workers

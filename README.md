@@ -1,13 +1,13 @@
 # k3s-onprem-infra
 
-Terraform and Ansible configuration for running a Next.js + NestJS + PostgreSQL + MinIO + ElasticMQ stack on Ubuntu 24.04 LTS with K3s, Cloudflare Tunnel, Traefik, encrypted R2 backups, and Prometheus/Grafana/Telegram alerting.
+Terraform and Ansible configuration for running a Next.js + NestJS + PostgreSQL + MinIO + ElasticMQ stack on Ubuntu 24.04 LTS with K3s, Cloudflare Tunnel, NGINX Gateway Fabric, encrypted R2 backups, and Prometheus/Grafana/Telegram alerting.
 
 ## Layout
 
 - `terraform/` — Cloudflare Named Tunnel, DNS CNAMEs, Access policy, and R2 backup bucket.
 - `ansible/playbooks/01-base-harden.yml` — OS updates, swap off, kernel modules/sysctl, UFW (LAN-only), fail2ban.
-- `ansible/playbooks/02-k3s-cluster.yml` — K3s server (`wireguard-native` Flannel, Traefik trusted proxy CIDR), Helm, worker join.
-- `ansible/playbooks/03-deploy-app.yml` — Stateful data services, DB migration job, rolling API/Web deploy, Ingress, `cloudflared`, HPA.
+- `ansible/playbooks/02-k3s-cluster.yml` — K3s server (`--disable=traefik`, `wireguard-native` Flannel), Helm, NGINX Gateway Fabric (`Gateway API`), worker join.
+- `ansible/playbooks/03-deploy-app.yml` — Stateful data services, DB migration job, rolling API/Web deploy, Gateway/HTTPRoutes, `cloudflared`, HPA.
 - `ansible/playbooks/04-backups-and-monitoring.yml` — Nightly AES-256 encrypted R2 backups and `kube-prometheus-stack`.
 
 ## Usage

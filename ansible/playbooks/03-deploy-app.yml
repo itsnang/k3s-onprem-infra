@@ -107,7 +107,7 @@
         - 20-migrate-job.yaml
         - 20-api.yaml
         - 21-web.yaml
-        - 30-ingress-traefik.yaml
+        - 30-gateway-nginx.yaml
         - 31-cloudflared.yaml
         - 40-hpa.yaml
 
@@ -150,12 +150,12 @@
         executable: /bin/bash
       when: (skip_migrate | default(false) | bool) == false
 
-    - name: Apply API, Web, Ingress, cloudflared, and HPA
+    - name: Apply API, Web, Gateway routes, cloudflared, and HPA
       ansible.builtin.command: "k3s kubectl apply -f {{ manifest_dir }}/{{ item }}"
       loop:
         - 20-api.yaml
         - 21-web.yaml
-        - 30-ingress-traefik.yaml
+        - 30-gateway-nginx.yaml
         - 31-cloudflared.yaml
         - 40-hpa.yaml
       changed_when: true
@@ -170,7 +170,7 @@
       changed_when: false
 
     - name: Get cluster workload status
-      ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,ingress,hpa"
+      ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,gateway,httproute,hpa"
       register: k3s_summary
       changed_when: false
 
