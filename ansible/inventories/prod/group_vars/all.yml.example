@@ -28,6 +28,7 @@ postgres_user: "app"
 postgres_db: "app"
 postgres_storage_size: "20Gi"
 minio_storage_size: "50Gi"
+redis_storage_size: "5Gi"
 
 mail_from: "noreply@example.com"
 mail_from_name: "Admin"

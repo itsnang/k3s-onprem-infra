@@ -2,6 +2,7 @@
 #   ansible-vault encrypt inventories/<env>/group_vars/vault.yml
 
 vault_postgres_password: "CHANGE_ME"
+vault_redis_password: "CHANGE_ME"
 vault_api_key: "CHANGE_ME"
 vault_jwt_access_secret: "CHANGE_ME"
 vault_jwt_refresh_secret: "CHANGE_ME"

@@ -1,6 +1,6 @@
 # On-Premise K3s Deployment & Setup Guide
 
-End-to-end setup and operations guide for running `dev`, `uat`, and `prod` environments (`Next.js` + `NestJS` + `PostgreSQL 16` + `MinIO` + `ElasticMQ`) on **Proxmox VE + Ubuntu 24.04 LTS + K3s + NGINX Gateway Fabric + Argo Rollouts (Blue/Green) + Argo CD + Cloudflare Tunnel**.
+End-to-end setup and operations guide for running `dev`, `uat`, and `prod` environments (`Next.js` + `NestJS` + `PostgreSQL 16` + `MinIO` + `Redis / BullMQ`) on **Proxmox VE + Ubuntu 24.04 LTS + K3s + NGINX Gateway Fabric + Argo Rollouts (Blue/Green) + Argo CD + Cloudflare Tunnel**.
 
 ## Environment Matrix
 

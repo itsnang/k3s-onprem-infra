@@ -41,22 +41,22 @@
       ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} delete job minio-init-buckets --ignore-not-found"
       changed_when: false
 
-    - name: Apply stateful data services (Postgres, MinIO, ElasticMQ)
+    - name: Apply stateful data services (Postgres, MinIO, Redis)
       ansible.builtin.command: k3s kubectl apply -f -
       args:
         stdin: "{{ lookup('template', '../templates/k8s/' ~ item ~ '.j2') }}"
       loop:
         - 10-postgres.yaml
         - 11-minio.yaml
-        - 12-elasticmq.yaml
+        - 12-redis.yaml
       changed_when: true
 
-    - name: Wait for Postgres, MinIO, ElasticMQ, and bucket init
+    - name: Wait for Postgres, MinIO, Redis, and bucket init
       ansible.builtin.shell: |
         set -euo pipefail
         k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/postgres --timeout=180s
         k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/minio --timeout=180s
-        k3s kubectl -n "{{ k8s_namespace }}" rollout status deployment/elasticmq --timeout=180s
+        k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/redis --timeout=180s
         k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete job/minio-init-buckets --timeout=120s
       args:
         executable: /bin/bash
