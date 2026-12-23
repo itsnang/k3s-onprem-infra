@@ -8,7 +8,7 @@ For the full Proxmox 2-VM (`k3s-nonprod` + `k3s-prod`), Cloudflare, Ansible, Arg
 
 - **`terraform/`** — Cloudflare Named Tunnel, DNS CNAMEs, Access policy, and R2 backup buckets (`terraform/env/{dev,uat,prod}.tfvars.example`).
 - **`ansible/`** — One-time OS hardening, K3s (`--disable=traefik`, WireGuard), NGINX Gateway Fabric, Argo CD, stateful data services (Postgres, MinIO, Redis), secrets, Gateway routes, `cloudflared`, backups, and monitoring.
-- **`k8s/`** — Plain Kubernetes + Kustomize manifests (`k8s/base/` + `k8s/overlays/{dev,uat,prod}/`) synced automatically by **Argo CD** (`api`, `web`, `PreSync` DB migration Job, `HPA`).
+- **`charts/app/`** — Helm chart (`templates/` + `values-{dev,uat,prod}.yaml`) synced automatically by **Argo CD** (`api`, `web`, `PreSync` DB migration Job, `HPA`).
 
 ## Quick Usage
 
@@ -45,4 +45,4 @@ ansible-playbook -i inventories/<env>/hosts.ini playbooks/site.yml --ask-vault-p
 
 ### 3. Deploy & promote app releases (Argo CD GitOps)
 
-Update `newTag` in `k8s/overlays/<env>/kustomization.yaml` (manually or via GitHub Actions) and push to `main`. Argo CD pulls the commit outbound (0 open ports), runs the `PreSync` migration Job, and rolls out `api` and `web` with zero downtime (`maxUnavailable: 0`).
+Update `image.tag` in `charts/app/values-<env>.yaml` (manually or via GitHub Actions) and push to `main`. Argo CD pulls the commit outbound (0 open ports), renders the Helm chart, runs the `PreSync` migration Job, and rolls out `api` and `web` with zero downtime (`maxUnavailable: 0`).

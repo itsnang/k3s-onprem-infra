@@ -1,0 +1,6 @@
+apiVersion: v2
+name: app
+description: Web (Next.js) and API (NestJS) application chart for K3s + Argo CD
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

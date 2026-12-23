@@ -1,0 +1,15 @@
+api:
+  image:
+    repository: ghcr.io/YOUR_ORG/api
+    tag: sha-CHANGE_ME
+  hpa:
+    minReplicas: 1
+    maxReplicas: 3
+
+web:
+  image:
+    repository: ghcr.io/YOUR_ORG/web
+    tag: sha-CHANGE_ME
+  hpa:
+    minReplicas: 1
+    maxReplicas: 3

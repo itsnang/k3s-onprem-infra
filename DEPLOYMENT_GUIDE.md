@@ -8,7 +8,7 @@ End-to-end setup and operations guide for running `dev`, `uat`, and `prod` (`Nex
 |---|---|---|---|
 | **Proxmox VM** | `k3s-nonprod` (`app-dev`) | `k3s-nonprod` (`app-uat`) | `k3s-prod` (`app-prod`) |
 | **Subdomains** | `dev-admin.*`, `dev-api.*`, `dev-media.*` | `uat-admin.*`, `uat-api.*`, `uat-media.*` | `admin.*`, `api.*`, `media.*` |
-| **Kustomize Overlay** | `k8s/overlays/dev` | `k8s/overlays/uat` | `k8s/overlays/prod` |
+| **Helm Values** | `charts/app/values-dev.yaml` | `charts/app/values-uat.yaml` | `charts/app/values-prod.yaml` |
 | **Replicas (HPA)** | `1` (`max: 2`) | `1` (`max: 3`) | `2` (`max: 6`) |
 | **Swagger** | Enabled | Enabled | Disabled |
 | **R2 Off-Site Backup** | Off | Nightly (`02:30`) | Nightly (`02:00`, 30d R2) |
@@ -89,7 +89,7 @@ For each environment:
    ```bash
    ansible-vault encrypt inventories/<env>/group_vars/vault.yml
    ```
-4. Update `newName` and `newTag` in `k8s/overlays/<env>/kustomization.yaml` (and match `namespace:` to `<app_name>-<env>`), then push to `main`.
+4. Update `api.image` and `web.image` (`repository` and `tag`) in `charts/app/values-<env>.yaml`, then push to `main`.
 
 ---
 
@@ -102,7 +102,7 @@ ansible-playbook -i inventories/uat/hosts.ini  playbooks/site.yml --ask-vault-pa
 ansible-playbook -i inventories/prod/hosts.ini playbooks/site.yml --ask-vault-pass
 ```
 
-Ansible sets up Ubuntu, K3s, NGINX Gateway Fabric, Argo CD, secrets, Postgres, MinIO, Redis, Gateway routes, `cloudflared`, backups, and monitoring. Argo CD immediately pulls `k8s/overlays/<env>`, runs the `PreSync` migration Job, and starts `api` + `web`.
+Ansible sets up Ubuntu, K3s, NGINX Gateway Fabric, Argo CD, secrets, Postgres, MinIO, Redis, Gateway routes, `cloudflared`, backups, and monitoring. Argo CD immediately pulls `charts/app` with `values-<env>.yaml`, runs the `PreSync` migration Job, and starts `api` + `web`.
 
 ---
 
@@ -151,12 +151,12 @@ Add one external uptime monitor outside the office (Better Stack free tier or a 
 
 ### Release & Promotion (GitOps)
 1. GitHub Actions builds and pushes one immutable image (`sha-<commit>`) to `ghcr.io`.
-2. Bump `newTag` in `k8s/overlays/dev/kustomization.yaml` → Argo CD syncs `dev` automatically.
-3. Promote the same `sha-<commit>` tag via PR to `k8s/overlays/uat/kustomization.yaml` → QA verifies.
-4. Promote via PR to `k8s/overlays/prod/kustomization.yaml` → Argo CD runs `PreSync` migrations and rolls out `api` + `web` with zero downtime (`maxUnavailable: 0`).
+2. Bump `image.tag` in `charts/app/values-dev.yaml` → Argo CD syncs `dev` automatically.
+3. Promote the same `sha-<commit>` tag via PR to `charts/app/values-uat.yaml` → QA verifies.
+4. Promote via PR to `charts/app/values-prod.yaml` → Argo CD renders Helm, runs `PreSync` migrations, and rolls out `api` + `web` with zero downtime (`maxUnavailable: 0`).
 
 ### Rollback
-- **GitOps rollback:** `git revert` the tag commit in `k8s/overlays/<env>/kustomization.yaml` (Argo CD auto-syncs back).
+- **GitOps rollback:** `git revert` the tag commit in `charts/app/values-<env>.yaml` (Argo CD auto-syncs back).
 - **Encrypted R2 backup restore:**
   ```bash
   openssl enc -d -aes-256-cbc -pbkdf2 -in <archive>.tar.gz.enc | tar -xzf -

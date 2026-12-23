@@ -27,7 +27,7 @@ mail_ses_region: ""
 enable_argocd: true
 gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
 gitops_target_revision: "main"
-gitops_path: "k8s/overlays/dev"
+gitops_path: "charts/app"
 
 enable_offsite_backups: false
 enable_monitoring: false

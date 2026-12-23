@@ -83,7 +83,7 @@
         - gitops_repo_url | default('') != ''
         - vault_gitops_repo_token | default('') != ''
 
-    - name: Apply Argo CD Application (syncs k8s/overlays/<env>)
+    - name: Apply Argo CD Application (syncs charts/app with values-<env>.yaml)
       ansible.builtin.command: k3s kubectl apply -f -
       args:
         stdin: "{{ lookup('template', '../templates/k8s/50-argocd-app.yaml.j2') }}"

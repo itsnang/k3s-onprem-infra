@@ -9,6 +9,10 @@ spec:
     repoURL: "{{ gitops_repo_url }}"
     targetRevision: "{{ gitops_target_revision }}"
     path: "{{ gitops_path }}"
+    helm:
+      releaseName: "{{ app_name }}-{{ env }}"
+      valueFiles:
+        - "values-{{ env }}.yaml"
   destination:
     server: https://kubernetes.default.svc
     namespace: "{{ k8s_namespace }}"
