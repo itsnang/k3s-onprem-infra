@@ -1,6 +1,6 @@
 # k3s-onprem-infra
 
-Terraform, Ansible, and Argo CD GitOps configuration for running a Next.js + NestJS + PostgreSQL + MinIO + Redis (BullMQ) stack across `dev`, `uat`, and `prod` on Ubuntu 24.04 LTS with K3s, Cloudflare Tunnel, NGINX Gateway Fabric, encrypted R2 backups, and Prometheus/Grafana/Telegram alerting.
+Terraform, Ansible, and Argo CD GitOps configuration for running a Next.js + NestJS + PostgreSQL + MinIO + Redis (BullMQ) stack across `dev`, `uat`, and `prod` on Ubuntu 24.04 LTS with K3s, Cloudflare Tunnel, NGINX Gateway Fabric, encrypted R2 backups, and Prometheus/Grafana monitoring.
 
 For the full Proxmox 2-VM (`k3s-nonprod` + `k3s-prod`), Cloudflare, Ansible, Argo CD, backup/restore, and Phase 2 scaling runbook, see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
 

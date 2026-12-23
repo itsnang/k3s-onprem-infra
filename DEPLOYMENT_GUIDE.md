@@ -12,7 +12,7 @@ End-to-end setup and operations guide for running `dev`, `uat`, and `prod` (`Nex
 | **Replicas (HPA)** | `1` (`max: 2`) | `1` (`max: 3`) | `2` (`max: 6`) |
 | **Swagger** | Enabled | Enabled | Disabled |
 | **R2 Off-Site Backup** | Off | Nightly (`02:30`) | Nightly (`02:00`, 30d R2) |
-| **Monitoring** | Shared (`uat` owns `k3s-nonprod`) | Prometheus + Grafana + Telegram | Prometheus + Grafana + Telegram + External Uptime |
+| **Monitoring** | Shared (`uat` owns `k3s-nonprod`) | Prometheus + Grafana | Prometheus + Grafana + External Uptime |
 
 ---
 
@@ -22,7 +22,6 @@ End-to-end setup and operations guide for running `dev`, `uat`, and `prod` (`Nex
 - **Control machine:** Linux, macOS, or Windows WSL2 with `terraform >= 1.10`, `ansible`, and `ssh-keyscan`.
 - **Cloudflare:** Managed domain (`Zone ID`, `Account ID`), API token with `Tunnel:Edit`, `Access:Edit`, `R2:Edit`, `DNS:Edit`.
 - **GitHub:** PAT with `read:packages` (for `ghcr.io`) and read-only repo token for Argo CD (if private).
-- **Telegram:** Bot token from `@BotFather` and Ops group chat ID (`-100...`).
 
 ---
 
@@ -143,7 +142,7 @@ sudo journalctl -u app-prod-backup.service -n 30 --no-pager
 
 ## Step 6 — External Uptime Monitor (Office Power / ISP Alerts)
 
-Add one external uptime monitor outside the office (Better Stack free tier or a 5-minute Cloudflare Worker Cron) checking `https://api.<domain>/api/v1/public/...` and alerting your Ops Telegram group if the office loses power or internet.
+Add one external uptime monitor outside the office (Better Stack free tier or a 5-minute Cloudflare Worker Cron) checking `https://api.<domain>/api/v1/public/...` so you get alerted if the office loses power or internet.
 
 ---
 

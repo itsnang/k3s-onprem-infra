@@ -16,33 +16,3 @@ prometheus:
           resources:
             requests:
               storage: 15Gi
-
-alertmanager:
-  config:
-    global:
-      resolve_timeout: 5m
-    route:
-      receiver: "telegram-ops"
-      group_by: ["alertname", "namespace"]
-      group_wait: 30s
-      group_interval: 5m
-      repeat_interval: 4h
-      routes:
-        - matchers:
-            - 'alertname =~ "Watchdog|InfoInhibitor"'
-          receiver: "null"
-    receivers:
-      - name: "null"
-      - name: "telegram-ops"
-        telegram_configs:
-          - bot_token: "{{ vault_telegram_bot_token }}"
-            chat_id: {{ vault_telegram_chat_id }}
-            parse_mode: "HTML"
-            send_resolved: true
-            message: |-
-              <b>[{{ '{{' }} .Status | toUpper {{ '}}' }}] {{ app_name }} ({{ env }})</b>
-              {{ '{{' }} range .Alerts {{ '}}' }}
-              <b>Alert:</b> <code>{{ '{{' }} .Labels.alertname {{ '}}' }}</code>
-              <b>Namespace:</b> <code>{{ '{{' }} .Labels.namespace {{ '}}' }}</code>
-              <b>Summary:</b> {{ '{{' }} .Annotations.summary {{ '}}' }}
-              {{ '{{' }} end {{ '}}' }}

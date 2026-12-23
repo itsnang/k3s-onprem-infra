@@ -13,16 +13,6 @@ ARCHIVE="${BACKUP_DIR}/${BACKUP_SLUG}-${STAMP}.tar.gz.enc"
 R2_BUCKET="{{ r2_bucket }}"
 WORK=""
 
-notify_telegram() {
-  local msg="$1"
-  if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-    printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "${TELEGRAM_BOT_TOKEN}" \
-      | curl -fsS -K - -X POST \
-          -d "chat_id=${TELEGRAM_CHAT_ID}" \
-          --data-urlencode "text=${msg}" >/dev/null || true
-  fi
-}
-
 cleanup() {
   if [ -n "${WORK}" ] && [ -d "${WORK}" ]; then
     rm -rf "${WORK}"
@@ -31,7 +21,7 @@ cleanup() {
 
 on_error() {
   rm -f "${ARCHIVE}"
-  notify_telegram "[ALERT] ${APP_NAME} (${ENV_NAME}) nightly K3s backup failed on $(hostname) at ${STAMP}"
+  echo "[ERROR] ${APP_NAME} (${ENV_NAME}) nightly K3s backup failed on $(hostname) at ${STAMP}" >&2
 }
 
 trap cleanup EXIT

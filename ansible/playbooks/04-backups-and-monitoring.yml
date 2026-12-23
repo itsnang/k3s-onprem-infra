@@ -15,8 +15,6 @@
         mode: "0600"
         content: |
           BACKUP_PASSPHRASE={{ vault_backup_encryption_passphrase | quote }}
-          TELEGRAM_BOT_TOKEN={{ vault_telegram_bot_token | quote }}
-          TELEGRAM_CHAT_ID={{ vault_telegram_chat_id | string | quote }}
       no_log: true
       when: enable_offsite_backups | bool
 
