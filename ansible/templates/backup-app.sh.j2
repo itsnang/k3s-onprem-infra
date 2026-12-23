@@ -9,36 +9,66 @@ NAMESPACE="{{ k8s_namespace }}"
 BACKUP_DIR="/var/backups/${BACKUP_SLUG}"
 RCLONE_CONF="/root/.config/rclone/rclone-${BACKUP_SLUG}.conf"
 METRICS_DIR="/var/lib/node_exporter/textfile_collector"
-METRICS_FILE="${METRICS_DIR}/k3s_backup_${BACKUP_SLUG}.prom"
+STATE_DIR="${METRICS_DIR}/.backup_state"
+METRICS_FILE="${METRICS_DIR}/k3s_backup.prom"
+LOCK_FILE="${METRICS_DIR}/.k3s_backup.lock"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 ARCHIVE="${BACKUP_DIR}/${BACKUP_SLUG}-${STAMP}.tar.gz.enc"
 R2_BUCKET="{{ r2_bucket }}"
 WORK=""
+PF_PID=""
 
 write_metric() {
   local status="$1"
-  local now
+  local now prev_ts=""
   now="$(date +%s)"
   if [ -d "${METRICS_DIR}" ]; then
-    local tmp="${METRICS_FILE}.$$"
-    {
-      echo "# HELP k3s_backup_last_status 1 if last backup succeeded, 0 if failed"
-      echo "# TYPE k3s_backup_last_status gauge"
-      echo "k3s_backup_last_status{app=\"${APP_NAME}\",env=\"${ENV_NAME}\"} ${status}"
+    mkdir -p "${STATE_DIR}"
+    local state_file="${STATE_DIR}/${BACKUP_SLUG}.state"
+    (
+      flock -x 200
       if [ "${status}" = "1" ]; then
+        prev_ts="${now}"
+      elif [ -f "${state_file}" ]; then
+        prev_ts="$(awk -F= '$1=="SUCCESS_TS"{print $2}' "${state_file}" || true)"
+      fi
+      printf 'APP=%s\nENV=%s\nSTATUS=%s\nSUCCESS_TS=%s\n' "${APP_NAME}" "${ENV_NAME}" "${status}" "${prev_ts}" > "${state_file}"
+
+      local tmp="${METRICS_FILE}.$$"
+      {
+        echo "# HELP k3s_backup_last_status 1 if last backup succeeded, 0 if failed"
+        echo "# TYPE k3s_backup_last_status gauge"
+        for sf in "${STATE_DIR}"/*.state; do
+          [ -f "${sf}" ] || continue
+          local s_app s_env s_val
+          s_app="$(awk -F= '$1=="APP"{print $2}' "${sf}")"
+          s_env="$(awk -F= '$1=="ENV"{print $2}' "${sf}")"
+          s_val="$(awk -F= '$1=="STATUS"{print $2}' "${sf}")"
+          echo "k3s_backup_last_status{app=\"${s_app}\",env=\"${s_env}\"} ${s_val}"
+        done
         echo "# HELP k3s_backup_last_success_timestamp_seconds Unix timestamp of last successful backup"
         echo "# TYPE k3s_backup_last_success_timestamp_seconds gauge"
-        echo "k3s_backup_last_success_timestamp_seconds{app=\"${APP_NAME}\",env=\"${ENV_NAME}\"} ${now}"
-      elif [ -f "${METRICS_FILE}" ]; then
-        grep "^k3s_backup_last_success_timestamp_seconds" "${METRICS_FILE}" || true
-      fi
-    } > "${tmp}"
-    chmod 644 "${tmp}"
-    mv "${tmp}" "${METRICS_FILE}"
+        for sf in "${STATE_DIR}"/*.state; do
+          [ -f "${sf}" ] || continue
+          local s_app s_env s_ts
+          s_app="$(awk -F= '$1=="APP"{print $2}' "${sf}")"
+          s_env="$(awk -F= '$1=="ENV"{print $2}' "${sf}")"
+          s_ts="$(awk -F= '$1=="SUCCESS_TS"{print $2}' "${sf}")"
+          if [ -n "${s_ts}" ]; then
+            echo "k3s_backup_last_success_timestamp_seconds{app=\"${s_app}\",env=\"${s_env}\"} ${s_ts}"
+          fi
+        done
+      } > "${tmp}"
+      chmod 644 "${tmp}"
+      mv "${tmp}" "${METRICS_FILE}"
+    ) 200>"${LOCK_FILE}"
   fi
 }
 
 cleanup() {
+  if [ -n "${PF_PID}" ]; then
+    kill "${PF_PID}" >/dev/null 2>&1 || true
+  fi
   if [ -n "${WORK}" ] && [ -d "${WORK}" ]; then
     rm -rf "${WORK}"
   fi
@@ -63,14 +93,25 @@ WORK="$(mktemp -d "${BACKUP_DIR}/work.XXXXXX")"
 k3s kubectl -n "${NAMESPACE}" exec statefulset/postgres -- \
   pg_dump -U "{{ postgres_user }}" -d "{{ postgres_db }}" -Fc > "${WORK}/postgres.dump"
 
-MINIO_IP="$(k3s kubectl -n "${NAMESPACE}" get svc minio -o jsonpath='{.spec.clusterIP}')"
-rclone --config "${RCLONE_CONF}" sync "minio-local:${APP_NAME}-public"  "${WORK}/minio-public"  --s3-endpoint "http://${MINIO_IP}:9000" --quiet
-rclone --config "${RCLONE_CONF}" sync "minio-local:${APP_NAME}-private" "${WORK}/minio-private" --s3-endpoint "http://${MINIO_IP}:9000" --quiet
+PF_LOG="${WORK}/port-forward.log"
+k3s kubectl -n "${NAMESPACE}" port-forward svc/minio 0:9000 --address 127.0.0.1 > "${PF_LOG}" 2>&1 &
+PF_PID="$!"
+MINIO_PORT=""
+for _ in $(seq 1 30); do
+  MINIO_PORT="$(sed -n 's/.*127\.0\.0\.1:\([0-9]*\) -> 9000/\1/p' "${PF_LOG}" | head -n 1)"
+  [ -n "${MINIO_PORT}" ] && break
+  sleep 1
+done
+test -n "${MINIO_PORT}"
+
+rclone --config "${RCLONE_CONF}" sync "minio-local:${APP_NAME}-public"  "${WORK}/minio-public"  --s3-endpoint "http://127.0.0.1:${MINIO_PORT}" --quiet
+rclone --config "${RCLONE_CONF}" sync "minio-local:${APP_NAME}-private" "${WORK}/minio-private" --s3-endpoint "http://127.0.0.1:${MINIO_PORT}" --quiet
 
 tar -C "${WORK}" -czf - . \
   | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "${ARCHIVE}"
 
-rclone --config "${RCLONE_CONF}" copyto "${ARCHIVE}" "r2:${R2_BUCKET}/${ENV_NAME}/$(basename "${ARCHIVE}")" --quiet
+rclone --config "${RCLONE_CONF}" copyto "${ARCHIVE}" "r2:${R2_BUCKET}/${ENV_NAME}/$(basename "${ARCHIVE}")" \
+  --s3-no-check-bucket --no-check-dest --quiet
 find "${BACKUP_DIR}" -name "*.tar.gz.enc" -mtime +7 -delete
 
 write_metric 1

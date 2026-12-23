@@ -102,3 +102,9 @@ variable "r2_location" {
     error_message = "r2_location must be a valid Cloudflare R2 location hint (WNAM, ENAM, WEUR, EEUR, APAC, OC)."
   }
 }
+
+variable "expected_workspace" {
+  description = "Expected Terraform workspace name (defaults to var.env)"
+  type        = string
+  default     = ""
+}

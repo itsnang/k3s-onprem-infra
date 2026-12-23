@@ -4,7 +4,6 @@
   become: true
   roles:
     - role: common
-      tasks_from: preflight
       vars:
         preflight_scope: cluster
   tasks:
@@ -42,17 +41,16 @@
           APT::Periodic::Unattended-Upgrade "1";
           APT::Periodic::AutocleanInterval "7";
 
-    - name: Harden SSH daemon configuration
+    - name: Harden SSH daemon configuration (sorts before 50-cloud-init.conf)
       ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        dest: /etc/ssh/sshd_config.d/10-hardening.conf
         mode: "0644"
-        validate: "sshd -t -f %s"
         content: |
           PermitRootLogin no
           PasswordAuthentication no
           KbdInteractiveAuthentication no
           MaxAuthTries 4
-      notify: Reload ssh
+      notify: Validate and reload ssh
 
     - name: Create node_exporter textfile collector directory for backup metrics
       ansible.builtin.file:
@@ -163,7 +161,11 @@
       ansible.builtin.command: sysctl --system
       changed_when: false
 
-    - name: Reload ssh
-      ansible.builtin.systemd:
-        name: ssh
-        state: reloaded
+    - name: Validate and reload ssh
+      ansible.builtin.shell: |
+        set -euo pipefail
+        sshd -t
+        systemctl reload ssh
+      args:
+        executable: /bin/bash
+      changed_when: false

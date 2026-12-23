@@ -27,7 +27,7 @@ spec:
       labels:
         app: redis
       annotations:
-        checksum/secrets: "{{ app_secrets_checksum }}"
+        checksum/secrets: "{{ redis_secret_checksum }}"
     spec:
       securityContext:
         fsGroup: 999

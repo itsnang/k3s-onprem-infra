@@ -30,7 +30,7 @@ spec:
       labels:
         app: minio
       annotations:
-        checksum/secrets: "{{ app_secrets_checksum }}"
+        checksum/secrets: "{{ minio_secret_checksum }}"
     spec:
       securityContext:
         fsGroup: 1000
@@ -42,6 +42,10 @@ spec:
             - containerPort: 9000
             - containerPort: 9001
           env:
+            - name: HOME
+              value: /tmp
+            - name: MC_CONFIG_DIR
+              value: /tmp/.mc
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
@@ -98,12 +102,19 @@ spec:
   activeDeadlineSeconds: 180
   ttlSecondsAfterFinished: 300
   template:
+    metadata:
+      labels:
+        app: minio-init-buckets
     spec:
       restartPolicy: OnFailure
       containers:
         - name: mc
           image: "{{ minio_mc_image }}"
           env:
+            - name: HOME
+              value: /tmp
+            - name: MC_CONFIG_DIR
+              value: /tmp/.mc
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:

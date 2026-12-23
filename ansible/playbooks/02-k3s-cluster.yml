@@ -4,7 +4,6 @@
   become: true
   roles:
     - role: common
-      tasks_from: preflight
       vars:
         preflight_scope: cluster
   vars_files:
@@ -144,7 +143,6 @@
   become: true
   roles:
     - role: common
-      tasks_from: preflight
       vars:
         preflight_scope: cluster
   vars_files:

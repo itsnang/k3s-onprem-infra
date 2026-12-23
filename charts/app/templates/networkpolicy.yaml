@@ -29,23 +29,71 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: isolate-app-workloads
+  name: isolate-minio
   labels:
     {{- include "app.commonLabels" . | nindent 4 }}
 spec:
   podSelector:
-    matchExpressions:
-      - key: app
-        operator: In
-        values: ["api", "web"]
+    matchLabels:
+      app: minio
   policyTypes:
     - Ingress
   ingress:
     - from:
-        - podSelector: {}
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["api", "minio-init-buckets"]
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: app-gateway
+      ports:
+        - protocol: TCP
+          port: 9000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-api
+  labels:
+    {{- include "app.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: web
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: app-gateway
       ports:
         - protocol: TCP
           port: {{ .Values.api.port }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-web
+  labels:
+    {{- include "app.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: app-gateway
+      ports:
         - protocol: TCP
           port: {{ .Values.web.port }}
 {{- end }}

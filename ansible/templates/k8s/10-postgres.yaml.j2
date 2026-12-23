@@ -27,7 +27,7 @@ spec:
       labels:
         app: postgres
       annotations:
-        checksum/secrets: "{{ app_secrets_checksum }}"
+        checksum/secrets: "{{ postgres_secret_checksum }}"
     spec:
       securityContext:
         fsGroup: 70

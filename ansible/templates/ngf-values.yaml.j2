@@ -1,15 +1,3 @@
 nginxGateway:
   snippets:
     enable: true
-
-nginx:
-  service:
-    type: ClusterIP
-  config:
-    serverTokens: "off"
-    rewriteClientIP:
-      mode: XForwardedFor
-      setIPRecursively: true
-      trustedAddresses:
-        - type: CIDR
-          value: "10.42.0.0/16"

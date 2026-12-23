@@ -2,6 +2,48 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "required": ["configMapName", "secretName", "api", "web", "migrate", "pdb", "networkPolicy"],
+  "definitions": {
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag", "pullPolicy"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
+        "pullPolicy": { "type": "string", "enum": ["IfNotPresent", "Always", "Never"] }
+      }
+    },
+    "hpa": {
+      "type": "object",
+      "required": ["minReplicas", "maxReplicas", "cpuUtilization"],
+      "properties": {
+        "minReplicas": { "type": "integer", "minimum": 1 },
+        "maxReplicas": { "type": "integer", "minimum": 1 },
+        "cpuUtilization": { "type": "integer", "minimum": 10, "maximum": 95 }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {
+          "type": "object",
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": { "type": "string", "minLength": 1 },
+            "memory": { "type": "string", "minLength": 1 }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": { "type": "string", "minLength": 1 },
+            "memory": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  },
   "properties": {
     "imagePullSecret": { "type": "string" },
     "configMapName": { "type": "string", "minLength": 1 },
@@ -25,51 +67,21 @@
       "type": "object",
       "required": ["image", "port", "resources", "hpa"],
       "properties": {
-        "image": {
-          "type": "object",
-          "required": ["repository", "tag", "pullPolicy"],
-          "properties": {
-            "repository": { "type": "string", "minLength": 1 },
-            "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
-            "pullPolicy": { "type": "string", "enum": ["IfNotPresent", "Always", "Never"] }
-          }
-        },
+        "image": { "$ref": "#/definitions/image" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "hpa": {
-          "type": "object",
-          "required": ["minReplicas", "maxReplicas", "cpuUtilization"],
-          "properties": {
-            "minReplicas": { "type": "integer", "minimum": 1 },
-            "maxReplicas": { "type": "integer", "minimum": 1 },
-            "cpuUtilization": { "type": "integer", "minimum": 10, "maximum": 95 }
-          }
-        }
+        "resources": { "$ref": "#/definitions/resources" },
+        "hpa": { "$ref": "#/definitions/hpa" }
       }
     },
     "web": {
       "type": "object",
       "required": ["image", "port", "apiUrl", "resources", "hpa"],
       "properties": {
-        "image": {
-          "type": "object",
-          "required": ["repository", "tag", "pullPolicy"],
-          "properties": {
-            "repository": { "type": "string", "minLength": 1 },
-            "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
-            "pullPolicy": { "type": "string", "enum": ["IfNotPresent", "Always", "Never"] }
-          }
-        },
+        "image": { "$ref": "#/definitions/image" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "apiUrl": { "type": "string", "minLength": 1 },
-        "hpa": {
-          "type": "object",
-          "required": ["minReplicas", "maxReplicas", "cpuUtilization"],
-          "properties": {
-            "minReplicas": { "type": "integer", "minimum": 1 },
-            "maxReplicas": { "type": "integer", "minimum": 1 },
-            "cpuUtilization": { "type": "integer", "minimum": 10, "maximum": 95 }
-          }
-        }
+        "resources": { "$ref": "#/definitions/resources" },
+        "hpa": { "$ref": "#/definitions/hpa" }
       }
     },
     "migrate": {
@@ -82,7 +94,8 @@
           "type": "array",
           "minItems": 1,
           "items": { "type": "string" }
-        }
+        },
+        "resources": { "$ref": "#/definitions/resources" }
       }
     }
   }

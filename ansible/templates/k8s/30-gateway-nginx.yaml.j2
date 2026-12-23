@@ -9,6 +9,22 @@
               - name: Referrer-Policy
                 value: strict-origin-when-cross-origin
 {% endmacro %}
+apiVersion: gateway.nginx.org/v1alpha2
+kind: NginxProxy
+metadata:
+  name: app-proxy-config
+  namespace: "{{ k8s_namespace }}"
+spec:
+  rewriteClientIP:
+    mode: XForwardedFor
+    setIPRecursively: true
+    trustedAddresses:
+      - type: CIDR
+        value: "10.42.0.0/16"
+  kubernetes:
+    service:
+      type: ClusterIP
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -16,6 +32,11 @@ metadata:
   namespace: "{{ k8s_namespace }}"
 spec:
   gatewayClassName: nginx
+  infrastructure:
+    parametersRef:
+      group: gateway.nginx.org
+      kind: NginxProxy
+      name: app-proxy-config
   listeners:
     - name: http
       protocol: HTTP
@@ -25,15 +46,17 @@ spec:
           from: Same
 ---
 apiVersion: gateway.nginx.org/v1alpha1
-kind: SnippetsFilter
+kind: ClientSettingsPolicy
 metadata:
-  name: upload-limit
+  name: gateway-client-settings
   namespace: "{{ k8s_namespace }}"
 spec:
-  snippets:
-    - context: http.server.location
-      value: |
-        client_max_body_size {{ max_upload_size }};
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: app-gateway
+  body:
+    maxSize: "{{ max_upload_size }}"
 ---
 apiVersion: gateway.nginx.org/v1alpha1
 kind: SnippetsFilter
@@ -48,7 +71,6 @@ spec:
     - context: http.server.location
       value: |
         limit_req zone=public_api_{{ env }} burst=120 nodelay;
-        client_max_body_size {{ max_upload_size }};
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -66,11 +88,6 @@ spec:
             type: PathPrefix
             value: /
       filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: gateway.nginx.org
-            kind: SnippetsFilter
-            name: upload-limit
 {{ security_headers() }}
       backendRefs:
         - name: web
@@ -116,16 +133,11 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: "/{{ app_name }}-public/"
+            value: "/{{ app_name }}-public"
         - path:
             type: PathPrefix
-            value: "/{{ app_name }}-private/"
+            value: "/{{ app_name }}-private"
       filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: gateway.nginx.org
-            kind: SnippetsFilter
-            name: upload-limit
 {{ security_headers() }}
       backendRefs:
         - name: minio

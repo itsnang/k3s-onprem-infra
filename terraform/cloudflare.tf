@@ -8,6 +8,7 @@ locals {
   media_fqdn          = "${local.media_subdomain}.${var.domain}"
   email_domain        = var.allowed_email_domain != "" ? var.allowed_email_domain : var.domain
   gateway_service_url = var.gateway_service_url != "" ? var.gateway_service_url : "http://app-gateway-nginx.${local.name_prefix}.svc.cluster.local:80"
+  expected_workspace  = var.expected_workspace != "" ? var.expected_workspace : var.env
 
   tunnel_hostnames = {
     admin = local.admin_fqdn
@@ -21,8 +22,8 @@ resource "random_id" "tunnel_secret" {
 
   lifecycle {
     precondition {
-      condition     = terraform.workspace == var.env
-      error_message = "Terraform workspace '${terraform.workspace}' does not match var.env '${var.env}'. Run 'terraform workspace select ${var.env}' first."
+      condition     = terraform.workspace == local.expected_workspace
+      error_message = "Terraform workspace '${terraform.workspace}' does not match expected workspace '${local.expected_workspace}'. Run 'terraform workspace select ${local.expected_workspace}' first."
     }
   }
 }
@@ -52,7 +53,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "k3s" {
 
     ingress_rule {
       hostname = local.media_fqdn
-      path     = "^/${var.project}-(public|private)/.+$"
+      path     = "^/${var.project}-(public|private)(/.*)?$"
       service  = local.gateway_service_url
     }
 
@@ -98,6 +99,7 @@ resource "cloudflare_zero_trust_access_policy" "admin_domain" {
   }
 }
 
+# 30-day object expiry is configured in Cloudflare Dashboard (provider v4 lacks cloudflare_r2_bucket_lifecycle).
 resource "cloudflare_r2_bucket" "backups" {
   count = var.enable_r2_backup_bucket ? 1 : 0
 
