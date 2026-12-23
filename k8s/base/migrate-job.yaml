@@ -1,8 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: "{{ migrate_job_name }}"
-  namespace: "{{ k8s_namespace }}"
+  name: db-migrate
   annotations:
     argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
@@ -12,13 +11,11 @@ spec:
   template:
     spec:
       restartPolicy: Never
-{% if registry_pull_secret | default('') != '' %}
       imagePullSecrets:
-        - name: "{{ registry_pull_secret }}"
-{% endif %}
+        - name: ghcr-creds
       containers:
         - name: migrate
-          image: "{{ api_image_repo }}:{{ api_image_tag }}"
+          image: ghcr.io/org/api
           command: ["npm", "run", "prod:migrate"]
           envFrom:
             - configMapRef:

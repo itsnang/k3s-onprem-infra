@@ -1,14 +1,8 @@
 ---
-- name: Deploy application stack to K3s
+- name: Bootstrap K3s platform layer (secrets, data services, Gateway, cloudflared, Argo CD App)
   hosts: k3s_server
   become: true
   tasks:
-    - name: Compute migration Job name and config/secret checksum
-      ansible.builtin.set_fact:
-        migrate_job_name: "{{ ('migrate-' ~ (api_image_tag | regex_replace('[^a-zA-Z0-9-]', '-') | lower))[:63] | regex_replace('-+$', '') }}"
-        config_secrets_sha256: "{{ lookup('template', '../templates/k8s/01-config-secrets.yaml.j2') | hash('sha256') }}"
-      no_log: true
-
     - name: Apply namespace, ConfigMap, and Secrets via stdin
       ansible.builtin.command: k3s kubectl apply -f -
       args:
@@ -41,7 +35,7 @@
       ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} delete job minio-init-buckets --ignore-not-found"
       changed_when: false
 
-    - name: Apply stateful data services (Postgres, MinIO, Redis)
+    - name: Apply stateful data services, Gateway routes, and cloudflared
       ansible.builtin.command: k3s kubectl apply -f -
       args:
         stdin: "{{ lookup('template', '../templates/k8s/' ~ item ~ '.j2') }}"
@@ -49,55 +43,18 @@
         - 10-postgres.yaml
         - 11-minio.yaml
         - 12-redis.yaml
+        - 30-gateway-nginx.yaml
+        - 31-cloudflared.yaml
       changed_when: true
 
-    - name: Wait for Postgres, MinIO, Redis, and bucket init
+    - name: Wait for Postgres, MinIO, Redis, cloudflared, and bucket init
       ansible.builtin.shell: |
         set -euo pipefail
         k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/postgres --timeout=180s
         k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/minio --timeout=180s
         k3s kubectl -n "{{ k8s_namespace }}" rollout status statefulset/redis --timeout=180s
-        k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete job/minio-init-buckets --timeout=120s
-      args:
-        executable: /bin/bash
-      changed_when: false
-
-    - name: Run database migration Job
-      ansible.builtin.shell: |
-        set -euo pipefail
-        k3s kubectl -n "{{ k8s_namespace }}" delete job "{{ migrate_job_name }}" --ignore-not-found
-        k3s kubectl apply -f -
-        k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete "job/{{ migrate_job_name }}" --timeout=180s
-      args:
-        executable: /bin/bash
-        stdin: "{{ lookup('template', '../templates/k8s/20-migrate-job.yaml.j2') }}"
-      when: (skip_migrate | default(false) | bool) == false
-
-    - name: Apply API/Web Blue/Green Rollouts, Gateway routes, cloudflared, and HPA
-      ansible.builtin.command: k3s kubectl apply -f -
-      args:
-        stdin: "{{ lookup('template', '../templates/k8s/' ~ item ~ '.j2') }}"
-      loop:
-        - 20-api.yaml
-        - 21-web.yaml
-        - 30-gateway-nginx.yaml
-        - 31-cloudflared.yaml
-        - 40-hpa.yaml
-      changed_when: true
-
-    - name: Wait for cloudflared and API/Web Blue/Green Rollouts
-      ansible.builtin.shell: |
-        set -euo pipefail
         k3s kubectl -n "{{ k8s_namespace }}" rollout status deployment/cloudflared --timeout=180s
-        for r in api web; do
-          for _ in $(seq 1 48); do
-            phase="$(k3s kubectl -n "{{ k8s_namespace }}" get rollout "$r" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-            [ "$phase" = "Healthy" ] || [ "$phase" = "Paused" ] && break
-            [ "$phase" = "Degraded" ] && { echo "rollout/$r Degraded" >&2; exit 1; }
-            sleep 5
-          done
-          [ "$phase" = "Healthy" ] || [ "$phase" = "Paused" ] || { echo "rollout/$r timed out ($phase)" >&2; exit 1; }
-        done
+        k3s kubectl -n "{{ k8s_namespace }}" wait --for=condition=complete job/minio-init-buckets --timeout=120s
       args:
         executable: /bin/bash
       changed_when: false
@@ -122,21 +79,21 @@
       no_log: true
       changed_when: true
       when:
-        - enable_argocd | default(false) | bool
+        - enable_argocd | default(true) | bool
         - gitops_repo_url | default('') != ''
         - vault_gitops_repo_token | default('') != ''
 
-    - name: Apply Argo CD Application
+    - name: Apply Argo CD Application (syncs k8s/overlays/<env>)
       ansible.builtin.command: k3s kubectl apply -f -
       args:
         stdin: "{{ lookup('template', '../templates/k8s/50-argocd-app.yaml.j2') }}"
       changed_when: true
       when:
-        - enable_argocd | default(false) | bool
+        - enable_argocd | default(true) | bool
         - gitops_repo_url | default('') != ''
 
     - name: Show cluster workload status
-      ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,rollouts,gateway,httproute,hpa"
+      ansible.builtin.command: "k3s kubectl -n {{ k8s_namespace }} get pods,gateway,httproute,hpa"
       register: k3s_summary
       changed_when: false
 

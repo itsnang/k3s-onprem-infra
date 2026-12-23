@@ -2,7 +2,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: web
-  namespace: "{{ k8s_namespace }}"
 spec:
   selector:
     app: web
@@ -11,33 +10,17 @@ spec:
       port: 3000
       targetPort: 3000
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: web-preview
-  namespace: "{{ k8s_namespace }}"
-spec:
-  selector:
-    app: web
-  ports:
-    - name: http
-      port: 3000
-      targetPort: 3000
----
-apiVersion: argoproj.io/v1alpha1
-kind: Rollout
+apiVersion: apps/v1
+kind: Deployment
 metadata:
   name: web
-  namespace: "{{ k8s_namespace }}"
 spec:
   revisionHistoryLimit: 5
   strategy:
-    blueGreen:
-      activeService: web
-      previewService: web-preview
-      autoPromotionEnabled: {{ blue_green_auto_promote | default(true) | bool | lower }}
-      autoPromotionSeconds: 30
-      scaleDownDelaySeconds: 120
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: web
@@ -46,13 +29,11 @@ spec:
       labels:
         app: web
     spec:
-{% if registry_pull_secret | default('') != '' %}
       imagePullSecrets:
-        - name: "{{ registry_pull_secret }}"
-{% endif %}
+        - name: ghcr-creds
       containers:
         - name: web
-          image: "{{ web_image_repo }}:{{ web_image_tag }}"
+          image: ghcr.io/org/web
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000

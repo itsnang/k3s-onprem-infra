@@ -10,19 +10,9 @@ admin_subdomain: "admin"
 api_subdomain: "api"
 media_subdomain: "media"
 
-api_image_repo: "ghcr.io/org/api"
-api_image_tag: "sha-CHANGE_ME"
-web_image_repo: "ghcr.io/org/web"
-web_image_tag: "sha-CHANGE_ME"
 registry_pull_secret: "ghcr-creds"
 registry_server: "ghcr.io"
 registry_username: "CHANGE_ME"
-
-api_replicas: 2
-api_max_replicas: 6
-web_replicas: 2
-web_max_replicas: 6
-blue_green_auto_promote: false
 
 postgres_user: "app"
 postgres_db: "app"
@@ -35,7 +25,7 @@ mail_from_name: "Admin"
 mail_ses_region: ""
 
 enable_argocd: true
-gitops_repo_url: ""
+gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
 gitops_target_revision: "main"
 gitops_path: "k8s/overlays/prod"
 

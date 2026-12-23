@@ -2,14 +2,13 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: api-hpa
-  namespace: "{{ k8s_namespace }}"
 spec:
   scaleTargetRef:
-    apiVersion: argoproj.io/v1alpha1
-    kind: Rollout
+    apiVersion: apps/v1
+    kind: Deployment
     name: api
-  minReplicas: {{ api_replicas }}
-  maxReplicas: {{ api_max_replicas }}
+  minReplicas: 1
+  maxReplicas: 2
   metrics:
     - type: Resource
       resource:
@@ -22,14 +21,13 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: web-hpa
-  namespace: "{{ k8s_namespace }}"
 spec:
   scaleTargetRef:
-    apiVersion: argoproj.io/v1alpha1
-    kind: Rollout
+    apiVersion: apps/v1
+    kind: Deployment
     name: web
-  minReplicas: {{ web_replicas }}
-  maxReplicas: {{ web_max_replicas }}
+  minReplicas: 1
+  maxReplicas: 2
   metrics:
     - type: Resource
       resource:

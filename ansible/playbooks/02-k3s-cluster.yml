@@ -1,5 +1,5 @@
 ---
-- name: Install K3s control plane, NGINX Gateway Fabric, Argo Rollouts, and Argo CD
+- name: Install K3s control plane, NGINX Gateway Fabric, and Argo CD
   hosts: k3s_server
   become: true
   vars_files:
@@ -66,24 +66,12 @@
         executable: /bin/bash
         stdin: "{{ lookup('template', '../templates/ngf-values.yaml.j2') }}"
 
-    - name: Install Argo Rollouts controller (Blue/Green)
+    - name: Install Argo CD (GitOps pull)
       ansible.builtin.shell: |
         set -euo pipefail
         export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
         helm repo add argo https://argoproj.github.io/argo-helm --force-update
         helm repo update argo
-        helm upgrade --install argo-rollouts argo/argo-rollouts \
-          --version "{{ argo_rollouts_chart_version }}" \
-          --namespace argo-rollouts \
-          --create-namespace \
-          --wait --timeout 5m
-      args:
-        executable: /bin/bash
-
-    - name: Install Argo CD (GitOps pull)
-      ansible.builtin.shell: |
-        set -euo pipefail
-        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
         helm upgrade --install argocd argo/argo-cd \
           --version "{{ argocd_chart_version }}" \
           --namespace argocd \
@@ -93,7 +81,7 @@
       args:
         executable: /bin/bash
         stdin: "{{ lookup('template', '../templates/argocd-values.yaml.j2') }}"
-      when: enable_argocd | default(false) | bool
+      when: enable_argocd | default(true) | bool
 
 - name: Join K3s worker nodes
   hosts: k3s_workers
