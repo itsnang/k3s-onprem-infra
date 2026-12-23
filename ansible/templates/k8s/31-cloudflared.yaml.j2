@@ -12,10 +12,19 @@ spec:
     metadata:
       labels:
         app: cloudflared
+      annotations:
+        checksum/tunnel-secret: "{{ tunnel_secret_checksum }}"
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: cloudflared
       containers:
         - name: cloudflared
-          image: cloudflare/cloudflared:2025.2.1
+          image: "{{ cloudflared_image }}"
           args:
             - tunnel
             - --no-autoupdate
@@ -28,12 +37,18 @@ spec:
                 secretKeyRef:
                   name: cloudflared-secret
                   key: TUNNEL_TOKEN
-          livenessProbe:
+          readinessProbe:
             httpGet:
               path: /ready
               port: 2000
-            initialDelaySeconds: 10
-            periodSeconds: 15
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: 2000
+            initialDelaySeconds: 15
+            periodSeconds: 20
           resources:
             requests:
               cpu: "25m"
@@ -45,3 +60,14 @@ spec:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
             runAsUser: 65532
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudflared-pdb
+  namespace: "{{ k8s_namespace }}"
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: cloudflared

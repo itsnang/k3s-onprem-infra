@@ -1,38 +1,11 @@
-app_name: "app"
 env: "uat"
-k8s_namespace: "{{ app_name }}-{{ env }}"
-timezone: "Asia/Phnom_Penh"
-lan_cidr: "192.168.0.0/16"
-k8s_storage_class: "local-path"
-
 domain: "example.com"
-admin_subdomain: "uat-admin"
-api_subdomain: "uat-api"
-media_subdomain: "uat-media"
-
-registry_pull_secret: "ghcr-creds"
-registry_server: "ghcr.io"
 registry_username: "CHANGE_ME"
+gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
 
-postgres_user: "app"
-postgres_db: "app"
 postgres_storage_size: "15Gi"
 minio_storage_size: "20Gi"
-redis_storage_size: "2Gi"
-
-mail_from: "uat-noreply@example.com"
-mail_from_name: "Admin (UAT)"
-mail_ses_region: ""
-
-enable_argocd: true
-gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
-gitops_target_revision: "main"
-gitops_path: "charts/app"
 
 enable_offsite_backups: true
 backup_schedule: "*-*-* 02:30:00"
 r2_endpoint: "https://ACCOUNT_ID.r2.cloudflarestorage.com"
-r2_bucket: "{{ app_name }}-{{ env }}-backups"
-
-enable_monitoring: true
-monitoring_namespace: "monitoring"

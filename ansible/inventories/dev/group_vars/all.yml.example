@@ -1,33 +1,5 @@
-app_name: "app"
 env: "dev"
-k8s_namespace: "{{ app_name }}-{{ env }}"
-timezone: "Asia/Phnom_Penh"
-lan_cidr: "192.168.0.0/16"
-k8s_storage_class: "local-path"
-
 domain: "example.com"
-admin_subdomain: "dev-admin"
-api_subdomain: "dev-api"
-media_subdomain: "dev-media"
-
-registry_pull_secret: "ghcr-creds"
-registry_server: "ghcr.io"
 registry_username: "CHANGE_ME"
-
-postgres_user: "app"
-postgres_db: "app"
-postgres_storage_size: "10Gi"
-minio_storage_size: "10Gi"
-redis_storage_size: "2Gi"
-
-mail_from: "dev-noreply@example.com"
-mail_from_name: "Admin (Dev)"
-mail_ses_region: ""
-
-enable_argocd: true
 gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
-gitops_target_revision: "main"
-gitops_path: "charts/app"
-
 enable_offsite_backups: false
-enable_monitoring: false

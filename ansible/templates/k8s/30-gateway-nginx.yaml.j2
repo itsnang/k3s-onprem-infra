@@ -27,16 +27,28 @@ spec:
 apiVersion: gateway.nginx.org/v1alpha1
 kind: SnippetsFilter
 metadata:
+  name: upload-limit
+  namespace: "{{ k8s_namespace }}"
+spec:
+  snippets:
+    - context: http.server.location
+      value: |
+        client_max_body_size {{ max_upload_size }};
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
   name: public-api-ratelimit
   namespace: "{{ k8s_namespace }}"
 spec:
   snippets:
     - context: http
       value: |
-        limit_req_zone $http_cf_connecting_ip zone=public_api:10m rate=60r/m;
+        limit_req_zone $http_cf_connecting_ip zone=public_api_{{ env }}:10m rate=60r/m;
     - context: http.server.location
       value: |
-        limit_req zone=public_api burst=120 nodelay;
+        limit_req zone=public_api_{{ env }} burst=120 nodelay;
+        client_max_body_size {{ max_upload_size }};
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -54,10 +66,15 @@ spec:
             type: PathPrefix
             value: /
       filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.nginx.org
+            kind: SnippetsFilter
+            name: upload-limit
 {{ security_headers() }}
       backendRefs:
         - name: web
-          port: 3000
+          port: {{ web_port }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -83,7 +100,7 @@ spec:
 {{ security_headers() }}
       backendRefs:
         - name: api
-          port: 3000
+          port: {{ api_port }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -104,6 +121,11 @@ spec:
             type: PathPrefix
             value: "/{{ app_name }}-private/"
       filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.nginx.org
+            kind: SnippetsFilter
+            name: upload-limit
 {{ security_headers() }}
       backendRefs:
         - name: minio

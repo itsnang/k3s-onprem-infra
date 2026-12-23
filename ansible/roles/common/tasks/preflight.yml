@@ -1,0 +1,34 @@
+---
+- name: Validate cluster-scope configuration
+  ansible.builtin.assert:
+    that:
+      - timezone | default('') | length > 0
+      - lan_cidr | default('') | length > 0
+      - not (enable_monitoring | bool) or ((vault_grafana_admin_password | default('')) | length > 0 and vault_grafana_admin_password != 'CHANGE_ME')
+    fail_msg: "Missing or placeholder cluster configuration (check timezone, lan_cidr, and vault_grafana_admin_password)."
+  when: preflight_scope | default('env') == 'cluster'
+  no_log: true
+
+- name: Validate environment-tenant configuration and secrets
+  ansible.builtin.assert:
+    that:
+      - env in ['dev', 'uat', 'prod']
+      - domain | default('') | length > 0
+      - vault_postgres_password | default('') not in ['', 'CHANGE_ME']
+      - vault_redis_password | default('') not in ['', 'CHANGE_ME']
+      - vault_api_key | default('') not in ['', 'CHANGE_ME']
+      - vault_jwt_access_secret | default('') not in ['', 'CHANGE_ME']
+      - vault_jwt_refresh_secret | default('') not in ['', 'CHANGE_ME']
+      - vault_minio_root_user | default('') not in ['', 'CHANGE_ME']
+      - vault_minio_root_password | default('') not in ['', 'CHANGE_ME']
+      - vault_cloudflare_tunnel_token | default('') not in ['', 'CHANGE_ME']
+      - not (enable_offsite_backups | bool) or (
+          (vault_backup_encryption_passphrase | default('')) not in ['', 'CHANGE_ME'] and
+          (vault_r2_access_key_id | default('')) not in ['', 'CHANGE_ME'] and
+          (vault_r2_secret_access_key | default('')) not in ['', 'CHANGE_ME'] and
+          (r2_endpoint | default('')) | length > 0 and
+          'ACCOUNT_ID' not in (r2_endpoint | default(''))
+        )
+    fail_msg: "Missing or placeholder environment configuration/secrets in group_vars/all.yml or vault.yml."
+  when: preflight_scope | default('env') == 'env'
+  no_log: true

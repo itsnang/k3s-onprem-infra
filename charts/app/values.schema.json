@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["configMapName", "secretName", "api", "web", "migrate", "pdb", "networkPolicy"],
+  "properties": {
+    "imagePullSecret": { "type": "string" },
+    "configMapName": { "type": "string", "minLength": 1 },
+    "secretName": { "type": "string", "minLength": 1 },
+    "pdb": {
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minAvailable": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "api": {
+      "type": "object",
+      "required": ["image", "port", "resources", "hpa"],
+      "properties": {
+        "image": {
+          "type": "object",
+          "required": ["repository", "tag", "pullPolicy"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
+            "pullPolicy": { "type": "string", "enum": ["IfNotPresent", "Always", "Never"] }
+          }
+        },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "hpa": {
+          "type": "object",
+          "required": ["minReplicas", "maxReplicas", "cpuUtilization"],
+          "properties": {
+            "minReplicas": { "type": "integer", "minimum": 1 },
+            "maxReplicas": { "type": "integer", "minimum": 1 },
+            "cpuUtilization": { "type": "integer", "minimum": 10, "maximum": 95 }
+          }
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "required": ["image", "port", "apiUrl", "resources", "hpa"],
+      "properties": {
+        "image": {
+          "type": "object",
+          "required": ["repository", "tag", "pullPolicy"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
+            "pullPolicy": { "type": "string", "enum": ["IfNotPresent", "Always", "Never"] }
+          }
+        },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "apiUrl": { "type": "string", "minLength": 1 },
+        "hpa": {
+          "type": "object",
+          "required": ["minReplicas", "maxReplicas", "cpuUtilization"],
+          "properties": {
+            "minReplicas": { "type": "integer", "minimum": 1 },
+            "maxReplicas": { "type": "integer", "minimum": 1 },
+            "cpuUtilization": { "type": "integer", "minimum": 10, "maximum": 95 }
+          }
+        }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "required": ["enabled", "activeDeadlineSeconds", "command", "resources"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 30 },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

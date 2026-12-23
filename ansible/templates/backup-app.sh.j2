@@ -8,10 +8,35 @@ BACKUP_SLUG="${APP_NAME}-${ENV_NAME}"
 NAMESPACE="{{ k8s_namespace }}"
 BACKUP_DIR="/var/backups/${BACKUP_SLUG}"
 RCLONE_CONF="/root/.config/rclone/rclone-${BACKUP_SLUG}.conf"
+METRICS_DIR="/var/lib/node_exporter/textfile_collector"
+METRICS_FILE="${METRICS_DIR}/k3s_backup_${BACKUP_SLUG}.prom"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 ARCHIVE="${BACKUP_DIR}/${BACKUP_SLUG}-${STAMP}.tar.gz.enc"
 R2_BUCKET="{{ r2_bucket }}"
 WORK=""
+
+write_metric() {
+  local status="$1"
+  local now
+  now="$(date +%s)"
+  if [ -d "${METRICS_DIR}" ]; then
+    local tmp="${METRICS_FILE}.$$"
+    {
+      echo "# HELP k3s_backup_last_status 1 if last backup succeeded, 0 if failed"
+      echo "# TYPE k3s_backup_last_status gauge"
+      echo "k3s_backup_last_status{app=\"${APP_NAME}\",env=\"${ENV_NAME}\"} ${status}"
+      if [ "${status}" = "1" ]; then
+        echo "# HELP k3s_backup_last_success_timestamp_seconds Unix timestamp of last successful backup"
+        echo "# TYPE k3s_backup_last_success_timestamp_seconds gauge"
+        echo "k3s_backup_last_success_timestamp_seconds{app=\"${APP_NAME}\",env=\"${ENV_NAME}\"} ${now}"
+      elif [ -f "${METRICS_FILE}" ]; then
+        grep "^k3s_backup_last_success_timestamp_seconds" "${METRICS_FILE}" || true
+      fi
+    } > "${tmp}"
+    chmod 644 "${tmp}"
+    mv "${tmp}" "${METRICS_FILE}"
+  fi
+}
 
 cleanup() {
   if [ -n "${WORK}" ] && [ -d "${WORK}" ]; then
@@ -21,6 +46,7 @@ cleanup() {
 
 on_error() {
   rm -f "${ARCHIVE}"
+  write_metric 0
   echo "[ERROR] ${APP_NAME} (${ENV_NAME}) nightly K3s backup failed on $(hostname) at ${STAMP}" >&2
 }
 
@@ -45,7 +71,7 @@ tar -C "${WORK}" -czf - . \
   | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "${ARCHIVE}"
 
 rclone --config "${RCLONE_CONF}" copyto "${ARCHIVE}" "r2:${R2_BUCKET}/${ENV_NAME}/$(basename "${ARCHIVE}")" --quiet
-rclone --config "${RCLONE_CONF}" delete "r2:${R2_BUCKET}/${ENV_NAME}" --min-age 30d --quiet
 find "${BACKUP_DIR}" -name "*.tar.gz.enc" -mtime +7 -delete
 
+write_metric 1
 echo "Backup succeeded: $(basename "${ARCHIVE}")"

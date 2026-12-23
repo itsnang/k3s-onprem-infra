@@ -1,17 +1,25 @@
 ---
-- name: Install K3s control plane, NGINX Gateway Fabric, and Argo CD
+- name: Install K3s control plane, NGINX Gateway Fabric, Argo CD, and cluster monitoring
   hosts: k3s_server
   become: true
+  roles:
+    - role: common
+      tasks_from: preflight
+      vars:
+        preflight_scope: cluster
   vars_files:
     - ../versions.yml
   tasks:
-    - name: Check for existing K3s binary
-      ansible.builtin.stat:
-        path: /usr/local/bin/k3s
-      register: k3s_bin
+    - name: Detect installed K3s version
+      ansible.builtin.shell: k3s --version 2>/dev/null | awk 'NR==1 {print $3}' || true
+      args:
+        executable: /bin/bash
+      register: k3s_installed_version
+      changed_when: false
 
-    - name: Install K3s server without Traefik
+    - name: Install or upgrade K3s server without Traefik
       ansible.builtin.shell: |
+        set -euo pipefail
         curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server \
           --disable=traefik \
           --flannel-backend=wireguard-native \
@@ -19,7 +27,7 @@
           --tls-san "{{ ansible_host }}"
       args:
         executable: /bin/bash
-      when: not k3s_bin.stat.exists
+      when: k3s_installed_version.stdout | trim != k3s_version
 
     - name: Wait for node to report Ready
       ansible.builtin.command: k3s kubectl get nodes
@@ -41,14 +49,20 @@
         k3s_server_ip: "{{ ansible_host }}"
       no_log: true
 
-    - name: Install Helm 3
-      ansible.builtin.shell: |
-        if ! command -v helm >/dev/null 2>&1; then
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION="{{ helm_version }}" bash
-        fi
+    - name: Detect installed Helm version
+      ansible.builtin.shell: helm version --short 2>/dev/null | cut -d+ -f1 || true
       args:
         executable: /bin/bash
+      register: helm_installed_version
       changed_when: false
+
+    - name: Install or upgrade Helm 3
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION="{{ helm_version }}" bash
+      args:
+        executable: /bin/bash
+      when: helm_installed_version.stdout | trim != helm_version
 
     - name: Install Gateway API CRDs and NGINX Gateway Fabric
       ansible.builtin.shell: |
@@ -65,6 +79,7 @@
       args:
         executable: /bin/bash
         stdin: "{{ lookup('template', '../templates/ngf-values.yaml.j2') }}"
+      changed_when: true
 
     - name: Install Argo CD (GitOps pull)
       ansible.builtin.shell: |
@@ -81,21 +96,70 @@
       args:
         executable: /bin/bash
         stdin: "{{ lookup('template', '../templates/argocd-values.yaml.j2') }}"
-      when: enable_argocd | default(true) | bool
+      changed_when: true
+      when: enable_argocd | bool
+
+    - name: Create monitoring namespace and Grafana admin Secret
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: |
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ monitoring_namespace }}"
+          ---
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: grafana-admin-credentials
+            namespace: "{{ monitoring_namespace }}"
+          type: Opaque
+          stringData:
+            admin-user: admin
+            admin-password: "{{ vault_grafana_admin_password }}"
+      no_log: true
+      register: monitoring_secret_apply
+      changed_when: "'created' in monitoring_secret_apply.stdout or 'configured' in monitoring_secret_apply.stdout"
+      when: enable_monitoring | bool
+
+    - name: Install or upgrade kube-prometheus-stack
+      ansible.builtin.shell: |
+        set -euo pipefail
+        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+        helm repo update prometheus-community
+        helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+          --version "{{ prometheus_chart_version }}" \
+          --namespace "{{ monitoring_namespace }}" \
+          --values - \
+          --wait --timeout 10m
+      args:
+        executable: /bin/bash
+        stdin: "{{ lookup('template', '../templates/prometheus-values.yaml.j2') }}"
+      changed_when: true
+      when: enable_monitoring | bool
 
 - name: Join K3s worker nodes
   hosts: k3s_workers
   become: true
+  roles:
+    - role: common
+      tasks_from: preflight
+      vars:
+        preflight_scope: cluster
   vars_files:
     - ../versions.yml
   tasks:
-    - name: Check for existing K3s agent
-      ansible.builtin.stat:
-        path: /usr/local/bin/k3s-agent-uninstall.sh
-      register: k3s_agent_bin
+    - name: Detect installed K3s agent version
+      ansible.builtin.shell: k3s --version 2>/dev/null | awk 'NR==1 {print $3}' || true
+      args:
+        executable: /bin/bash
+      register: k3s_agent_installed_version
+      changed_when: false
 
-    - name: Install K3s agent
+    - name: Install or upgrade K3s agent
       ansible.builtin.shell: |
+        set -euo pipefail
         curl -sfL https://get.k3s.io | \
           INSTALL_K3S_VERSION="{{ k3s_version }}" \
           K3S_URL="https://{{ hostvars[groups['k3s_server'][0]]['k3s_server_ip'] }}:6443" \
@@ -104,4 +168,4 @@
       args:
         executable: /bin/bash
       no_log: true
-      when: not k3s_agent_bin.stat.exists
+      when: k3s_agent_installed_version.stdout | trim != k3s_version

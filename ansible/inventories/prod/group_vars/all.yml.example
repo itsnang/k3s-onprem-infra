@@ -1,38 +1,12 @@
-app_name: "app"
 env: "prod"
-k8s_namespace: "{{ app_name }}-{{ env }}"
-timezone: "Asia/Phnom_Penh"
-lan_cidr: "192.168.0.0/16"
-k8s_storage_class: "local-path"
-
 domain: "example.com"
-admin_subdomain: "admin"
-api_subdomain: "api"
-media_subdomain: "media"
-
-registry_pull_secret: "ghcr-creds"
-registry_server: "ghcr.io"
 registry_username: "CHANGE_ME"
+gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
 
-postgres_user: "app"
-postgres_db: "app"
 postgres_storage_size: "20Gi"
 minio_storage_size: "50Gi"
 redis_storage_size: "5Gi"
 
-mail_from: "noreply@example.com"
-mail_from_name: "Admin"
-mail_ses_region: ""
-
-enable_argocd: true
-gitops_repo_url: "https://github.com/YOUR_ORG/k3s-onprem-infra.git"
-gitops_target_revision: "main"
-gitops_path: "charts/app"
-
 enable_offsite_backups: true
 backup_schedule: "*-*-* 02:00:00"
 r2_endpoint: "https://ACCOUNT_ID.r2.cloudflarestorage.com"
-r2_bucket: "{{ app_name }}-{{ env }}-backups"
-
-enable_monitoring: true
-monitoring_namespace: "monitoring"

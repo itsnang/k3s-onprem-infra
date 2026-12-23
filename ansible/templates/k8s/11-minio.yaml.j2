@@ -29,10 +29,14 @@ spec:
     metadata:
       labels:
         app: minio
+      annotations:
+        checksum/secrets: "{{ app_secrets_checksum }}"
     spec:
+      securityContext:
+        fsGroup: 1000
       containers:
         - name: minio
-          image: minio/minio:RELEASE.2025-02-28T09-55-16Z
+          image: "{{ minio_image }}"
           args: ["server", "/data", "--console-address", ":9001"]
           ports:
             - containerPort: 9000
@@ -61,6 +65,17 @@ spec:
               port: 9000
             initialDelaySeconds: 5
             periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: 9000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
           volumeMounts:
             - name: minio-data
               mountPath: /data
@@ -80,13 +95,14 @@ metadata:
   name: minio-init-buckets
   namespace: "{{ k8s_namespace }}"
 spec:
+  activeDeadlineSeconds: 180
   ttlSecondsAfterFinished: 300
   template:
     spec:
       restartPolicy: OnFailure
       containers:
         - name: mc
-          image: minio/mc:RELEASE.2025-02-21T16-00-46Z
+          image: "{{ minio_mc_image }}"
           env:
             - name: MINIO_ROOT_USER
               valueFrom:
@@ -121,3 +137,8 @@ spec:
               mc anonymous set-json /tmp/public-readonly.json "local/{{ app_name }}-public"
               mc anonymous set none "local/{{ app_name }}-private"
               mc version enable "local/{{ app_name }}-private" || true
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000

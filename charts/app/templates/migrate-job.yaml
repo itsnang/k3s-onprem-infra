@@ -3,13 +3,21 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: db-migrate
+  labels:
+    app: db-migrate
+    app.kubernetes.io/name: db-migrate
+    {{- include "app.commonLabels" . | nindent 4 }}
   annotations:
     argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
   backoffLimit: 2
   ttlSecondsAfterFinished: 600
   template:
+    metadata:
+      labels:
+        app: db-migrate
     spec:
       restartPolicy: Never
       {{- if .Values.imagePullSecret }}
@@ -24,9 +32,9 @@ spec:
             {{- toYaml .Values.migrate.command | nindent 12 }}
           envFrom:
             - configMapRef:
-                name: app-config
+                name: {{ .Values.configMapName }}
             - secretRef:
-                name: app-secrets
+                name: {{ .Values.secretName }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
           securityContext:

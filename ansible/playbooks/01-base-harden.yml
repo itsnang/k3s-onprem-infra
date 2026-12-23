@@ -2,6 +2,11 @@
 - name: Harden Ubuntu hosts and prepare K3s prerequisites
   hosts: k3s_cluster
   become: true
+  roles:
+    - role: common
+      tasks_from: preflight
+      vars:
+        preflight_scope: cluster
   tasks:
     - name: Set timezone
       community.general.timezone:
@@ -10,7 +15,7 @@
     - name: Install baseline packages
       ansible.builtin.apt:
         update_cache: true
-        upgrade: safe
+        cache_valid_time: 3600
         name:
           - curl
           - ca-certificates
@@ -23,6 +28,11 @@
           - rclone
         state: present
 
+    - name: Apply OS package upgrades when explicitly requested
+      ansible.builtin.apt:
+        upgrade: safe
+      when: allow_os_upgrade | bool
+
     - name: Configure unattended security upgrades
       ansible.builtin.copy:
         dest: /etc/apt/apt.conf.d/20auto-upgrades
@@ -31,6 +41,26 @@
           APT::Periodic::Update-Package-Lists "1";
           APT::Periodic::Unattended-Upgrade "1";
           APT::Periodic::AutocleanInterval "7";
+
+    - name: Harden SSH daemon configuration
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        mode: "0644"
+        validate: "sshd -t -f %s"
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          MaxAuthTries 4
+      notify: Reload ssh
+
+    - name: Create node_exporter textfile collector directory for backup metrics
+      ansible.builtin.file:
+        path: /var/lib/node_exporter/textfile_collector
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
 
     - name: Disable swap
       ansible.builtin.command: swapoff -a
@@ -82,14 +112,21 @@
         proto: tcp
         src: "{{ lan_cidr }}"
 
-    - name: Allow K3s control-plane and WireGuard ports from LAN
+    - name: Allow K3s API server port on control-plane hosts only
+      community.general.ufw:
+        rule: allow
+        port: "6443"
+        proto: tcp
+        src: "{{ lan_cidr }}"
+      when: "'k3s_server' in group_names"
+
+    - name: Allow kubelet and Flannel WireGuard ports from LAN
       community.general.ufw:
         rule: allow
         port: "{{ item.port }}"
         proto: "{{ item.proto }}"
         src: "{{ lan_cidr }}"
       loop:
-        - { port: "6443", proto: "tcp" }
         - { port: "10250", proto: "tcp" }
         - { port: "51820", proto: "udp" }
         - { port: "51821", proto: "udp" }
@@ -125,3 +162,8 @@
     - name: Reload sysctl
       ansible.builtin.command: sysctl --system
       changed_when: false
+
+    - name: Reload ssh
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded

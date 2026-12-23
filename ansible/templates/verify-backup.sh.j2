@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+BACKUP_SLUG="{{ app_name }}-{{ env }}"
+NAMESPACE="{{ k8s_namespace }}"
+BACKUP_DIR="/var/backups/${BACKUP_SLUG}"
+ARCHIVE="${1:-$(ls -1t "${BACKUP_DIR}"/*.tar.gz.enc 2>/dev/null | head -n 1 || true)}"
+
+if [ -z "${ARCHIVE}" ] || [ ! -f "${ARCHIVE}" ]; then
+  echo "No encrypted backup archive found in ${BACKUP_DIR}" >&2
+  exit 1
+fi
+
+set -a
+source "/etc/${BACKUP_SLUG}-backup.env"
+set +a
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
+
+openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "${ARCHIVE}" \
+  | tar -xzf - -C "${WORK}"
+
+test -s "${WORK}/postgres.dump"
+k3s kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- pg_restore --list < "${WORK}/postgres.dump" >/dev/null
+
+echo "Backup verification passed: $(basename "${ARCHIVE}")"

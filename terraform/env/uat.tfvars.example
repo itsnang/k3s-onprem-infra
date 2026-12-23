@@ -1,15 +1,5 @@
-project               = "app"
-env                   = "uat"
-cloudflare_account_id = "CHANGE_ME"
-cloudflare_zone_id    = "CHANGE_ME"
-domain                = "example.com"
-
-admin_subdomain = "uat-admin"
-api_subdomain   = "uat-api"
-media_subdomain = "uat-media"
-
-enable_zero_trust_access = true
-allowed_email_domain     = "example.com"
-
+env                     = "uat"
+cloudflare_account_id   = "CHANGE_ME"
+cloudflare_zone_id      = "CHANGE_ME"
+domain                  = "example.com"
 enable_r2_backup_bucket = true
-r2_location             = "APAC"

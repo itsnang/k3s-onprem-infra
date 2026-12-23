@@ -1,13 +1,30 @@
 grafana:
-  adminPassword: "{{ vault_grafana_admin_password }}"
+  admin:
+    existingSecret: grafana-admin-credentials
+    userKey: admin-user
+    passwordKey: admin-password
   persistence:
     enabled: true
     storageClassName: "{{ k8s_storage_class }}"
     size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 prometheus:
   prometheusSpec:
     retention: 15d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1536Mi
     storageSpec:
       volumeClaimTemplate:
         spec:
@@ -16,3 +33,32 @@ prometheus:
           resources:
             requests:
               storage: 15Gi
+
+prometheus-node-exporter:
+  extraArgs:
+    - --collector.textfile.directory=/host/textfile_collector
+  extraHostVolumeMounts:
+    - name: textfile-collector
+      hostPath: /var/lib/node_exporter/textfile_collector
+      mountPath: /host/textfile_collector
+      readOnly: true
+
+additionalPrometheusRulesMap:
+  backup-alerts:
+    groups:
+      - name: backup.rules
+        rules:
+          - alert: NightlyBackupFailed
+            expr: k3s_backup_last_status == 0
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Nightly backup failed for {{ '{{' }} $labels.env {{ '}}' }}"
+          - alert: NightlyBackupStale
+            expr: (time() - k3s_backup_last_success_timestamp_seconds) > 100800
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "No successful backup in over 28h for {{ '{{' }} $labels.env {{ '}}' }}"

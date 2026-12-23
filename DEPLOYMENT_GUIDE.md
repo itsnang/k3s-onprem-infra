@@ -61,7 +61,7 @@ terraform apply -var-file="env/<env>.tfvars"
 terraform output -raw tunnel_token
 ```
 
-In Cloudflare Dashboard (**R2 → Manage R2 API Tokens**), create Object Read & Write API keys for `<project>-uat-backups` and `<project>-prod-backups`.
+In Cloudflare Dashboard (**R2 → Manage R2 API Tokens**), create **Object Write-Only** API keys for `<project>-uat-backups` and `<project>-prod-backups` (so a compromised server cannot delete off-site backups), and add a **30-day Object Lifecycle expiration rule** on each bucket's `<env>/` prefix.
 
 ---
 
@@ -71,37 +71,41 @@ Run from WSL2 Ubuntu, Linux, or macOS (use a separate Vault password for `prod`)
 
 ```bash
 cd ansible
-for env in dev uat prod; do
-  cp inventories/$env/hosts.ini.example inventories/$env/hosts.ini
-  cp inventories/$env/group_vars/all.yml.example inventories/$env/group_vars/all.yml
-  cp vault.yml.example inventories/$env/group_vars/vault.yml
+for inv in nonprod dev uat prod; do
+  cp inventories/$inv/hosts.ini.example inventories/$inv/hosts.ini
+  cp inventories/$inv/group_vars/all.yml.example inventories/$inv/group_vars/all.yml
+  cp vault.yml.example inventories/$inv/group_vars/vault.yml
 done
 
 ssh-keyscan -H 192.168.1.40 192.168.1.50 >> ~/.ssh/known_hosts
 ansible-galaxy collection install community.general
 ```
 
-For each environment:
-1. Edit `inventories/<env>/hosts.ini` with the target VM LAN IP.
-2. Edit `inventories/<env>/group_vars/all.yml` (`app_name`, `domain`, `gitops_repo_url`, email sender, `r2_endpoint`).
-3. Fill secrets in `inventories/<env>/group_vars/vault.yml` (`openssl rand -hex 24`) and encrypt:
+Shared defaults live in `ansible/roles/common/defaults/main.yml` and pinned tool/image versions live in `ansible/versions.yml`. For each inventory:
+1. Edit `inventories/<inv>/hosts.ini` with the target VM LAN IP.
+2. Edit only the overrides in `inventories/<inv>/group_vars/all.yml` (`domain`, `gitops_repo_url`, `registry_username`, `r2_endpoint`).
+3. Fill secrets in `inventories/<inv>/group_vars/vault.yml` (`openssl rand -hex 24`) and encrypt (preflight checks fail fast on `"CHANGE_ME"` or empty required secrets):
    ```bash
-   ansible-vault encrypt inventories/<env>/group_vars/vault.yml
+   ansible-vault encrypt inventories/<inv>/group_vars/vault.yml
    ```
-4. Update `api.image` and `web.image` (`repository` and `tag`) in `charts/app/values-<env>.yaml`, then push to `main`.
+4. Update `api.image.repository` / `web.image.repository` in `charts/app/values.yaml` and `image.tag` in `charts/app/values-<env>.yaml`, then push to `main`.
 
 ---
 
-## Step 4 — Bootstrap Non-Prod First, Then Prod
+## Step 4 — Bootstrap Clusters First, Then Environment Tenants
 
 ```bash
 cd ansible
-ansible-playbook -i inventories/dev/hosts.ini  playbooks/site.yml --ask-vault-pass
-ansible-playbook -i inventories/uat/hosts.ini  playbooks/site.yml --ask-vault-pass
-ansible-playbook -i inventories/prod/hosts.ini playbooks/site.yml --ask-vault-pass
+# 1. Bootstrap shared k3s-nonprod VM once, then apply dev and uat tenants
+ansible-playbook -i inventories/nonprod/hosts.ini playbooks/cluster.yml --ask-vault-pass
+ansible-playbook -i inventories/dev/hosts.ini     playbooks/env.yml     --ask-vault-pass
+ansible-playbook -i inventories/uat/hosts.ini     playbooks/env.yml     --ask-vault-pass
+
+# 2. Bootstrap dedicated k3s-prod VM (cluster + prod tenant)
+ansible-playbook -i inventories/prod/hosts.ini    playbooks/site.yml    --ask-vault-pass
 ```
 
-Ansible sets up Ubuntu, K3s, NGINX Gateway Fabric, Argo CD, secrets, Postgres, MinIO, Redis, Gateway routes, `cloudflared`, backups, and monitoring. Argo CD immediately pulls `charts/app` with `values-<env>.yaml`, runs the `PreSync` migration Job, and starts `api` + `web`.
+`cluster.yml` sets up Ubuntu/SSH hardening, role-scoped UFW, version-aware K3s/Helm, NGINX Gateway Fabric, Argo CD, and resource-bounded Prometheus/Grafana. `env.yml` sets up namespace secrets, Postgres, MinIO, Redis, Gateway routes (`50m` upload limit), `cloudflared`, backups, and the Argo CD `Application` syncing `charts/app` with `values-<env>.yaml`. (Pass `-e allow_os_upgrade=true` to `cluster.yml` when you intentionally want to run `apt upgrade`.)
 
 ---
 
@@ -131,11 +135,12 @@ ssh -L 8080:127.0.0.1:8080 ubuntu@192.168.1.50 \
   "sudo k3s kubectl -n argocd port-forward svc/argocd-server 8080:80"
 ```
 
-Test the nightly backup manually once:
+Test the nightly backup and automated restore-verification drill once:
 
 ```bash
 sudo systemctl start app-prod-backup.service
 sudo journalctl -u app-prod-backup.service -n 30 --no-pager
+sudo /usr/local/bin/app-prod-verify-backup.sh
 ```
 
 ---
@@ -170,5 +175,5 @@ Add one external uptime monitor outside the office (Better Stack free tier or a 
 
 1. Create Ubuntu 24.04 VMs on physical Server 2 and Server 3 with static LAN IPs.
 2. Add them under `[k3s_workers]` in `ansible/inventories/prod/hosts.ini` and trust SSH keys with `ssh-keyscan`.
-3. Re-run `ansible-playbook -i inventories/prod/hosts.ini playbooks/site.yml --ask-vault-pass`.
+3. Re-run `ansible-playbook -i inventories/prod/hosts.ini playbooks/cluster.yml --ask-vault-pass`.
 4. Migrate stateful storage from `local-path` to **CloudNativePG** (`instances: 3` + WAL → R2) and distributed MinIO or direct Cloudflare R2.

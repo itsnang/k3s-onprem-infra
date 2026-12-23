@@ -1,8 +1,11 @@
 locals {
   name_prefix         = "${var.project}-${var.env}"
-  admin_fqdn          = "${var.admin_subdomain}.${var.domain}"
-  api_fqdn            = "${var.api_subdomain}.${var.domain}"
-  media_fqdn          = "${var.media_subdomain}.${var.domain}"
+  admin_subdomain     = var.admin_subdomain != "" ? var.admin_subdomain : (var.env == "prod" ? "admin" : "${var.env}-admin")
+  api_subdomain       = var.api_subdomain != "" ? var.api_subdomain : (var.env == "prod" ? "api" : "${var.env}-api")
+  media_subdomain     = var.media_subdomain != "" ? var.media_subdomain : (var.env == "prod" ? "media" : "${var.env}-media")
+  admin_fqdn          = "${local.admin_subdomain}.${var.domain}"
+  api_fqdn            = "${local.api_subdomain}.${var.domain}"
+  media_fqdn          = "${local.media_subdomain}.${var.domain}"
   email_domain        = var.allowed_email_domain != "" ? var.allowed_email_domain : var.domain
   gateway_service_url = var.gateway_service_url != "" ? var.gateway_service_url : "http://app-gateway-nginx.${local.name_prefix}.svc.cluster.local:80"
 
@@ -15,6 +18,13 @@ locals {
 
 resource "random_id" "tunnel_secret" {
   byte_length = 32
+
+  lifecycle {
+    precondition {
+      condition     = terraform.workspace == var.env
+      error_message = "Terraform workspace '${terraform.workspace}' does not match var.env '${var.env}'. Run 'terraform workspace select ${var.env}' first."
+    }
+  }
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "k3s" {
@@ -94,4 +104,8 @@ resource "cloudflare_r2_bucket" "backups" {
   account_id = var.cloudflare_account_id
   name       = "${local.name_prefix}-backups"
   location   = var.r2_location
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }

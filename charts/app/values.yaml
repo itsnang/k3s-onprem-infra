@@ -1,4 +1,13 @@
 imagePullSecret: ghcr-creds
+configMapName: app-config
+secretName: app-secrets
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
 
 api:
   image:
@@ -39,6 +48,7 @@ web:
 
 migrate:
   enabled: true
+  activeDeadlineSeconds: 600
   command:
     - npm
     - run

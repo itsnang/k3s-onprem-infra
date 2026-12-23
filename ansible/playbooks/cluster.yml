@@ -1,0 +1,3 @@
+---
+- import_playbook: 01-base-harden.yml
+- import_playbook: 02-k3s-cluster.yml

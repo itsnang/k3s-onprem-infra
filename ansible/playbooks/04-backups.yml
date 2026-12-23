@@ -1,9 +1,12 @@
 ---
-- name: Configure encrypted R2 backups and Prometheus monitoring
+- name: Configure encrypted R2 backups and restore-drill helper for environment tenant
   hosts: k3s_server
   become: true
-  vars_files:
-    - ../versions.yml
+  roles:
+    - role: common
+      tasks_from: preflight
+      vars:
+        preflight_scope: env
   vars:
     backup_slug: "{{ app_name }}-{{ env }}"
   tasks:
@@ -27,7 +30,7 @@
         mode: "0700"
       when: enable_offsite_backups | bool
 
-    - name: Configure environment-scoped rclone remotes
+    - name: Configure environment-scoped rclone remotes (write-only R2 key)
       ansible.builtin.copy:
         dest: "/root/.config/rclone/rclone-{{ backup_slug }}.conf"
         owner: root
@@ -40,7 +43,6 @@
           env_auth = false
           access_key_id = {{ vault_minio_root_user }}
           secret_access_key = {{ vault_minio_root_password }}
-          endpoint = http://127.0.0.1:9000
 
           [r2]
           type = s3
@@ -57,6 +59,15 @@
       ansible.builtin.template:
         src: ../templates/backup-app.sh.j2
         dest: "/usr/local/bin/{{ backup_slug }}-backup.sh"
+        owner: root
+        group: root
+        mode: "0750"
+      when: enable_offsite_backups | bool
+
+    - name: Install restore-verification drill script
+      ansible.builtin.template:
+        src: ../templates/verify-backup.sh.j2
+        dest: "/usr/local/bin/{{ backup_slug }}-verify-backup.sh"
         owner: root
         group: root
         mode: "0750"
@@ -97,21 +108,3 @@
         enabled: true
         state: started
       when: enable_offsite_backups | bool
-
-    - name: Install or upgrade kube-prometheus-stack via stdin
-      ansible.builtin.shell: |
-        set -euo pipefail
-        export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
-        helm repo update prometheus-community
-        helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-          --version "{{ prometheus_chart_version }}" \
-          --namespace "{{ monitoring_namespace }}" \
-          --create-namespace \
-          --values - \
-          --wait --timeout 10m
-      args:
-        executable: /bin/bash
-        stdin: "{{ lookup('template', '../templates/prometheus-values.yaml.j2') }}"
-      no_log: true
-      when: enable_monitoring | bool

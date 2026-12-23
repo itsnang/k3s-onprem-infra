@@ -26,10 +26,14 @@ spec:
     metadata:
       labels:
         app: postgres
+      annotations:
+        checksum/secrets: "{{ app_secrets_checksum }}"
     spec:
+      securityContext:
+        fsGroup: 70
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          image: "{{ postgres_image }}"
           ports:
             - containerPort: 5432
           env:
@@ -61,6 +65,11 @@ spec:
               command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
             initialDelaySeconds: 20
             periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
           volumeMounts:
             - name: pgdata
               mountPath: /var/lib/postgresql/data
